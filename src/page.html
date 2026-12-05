@@ -24,6 +24,19 @@ svg{width:100%;height:auto;display:block}
 #geomsg,#pdfmsg{font-size:13px;color:var(--soft);margin:4px 0}
 .link{all:unset;color:var(--acc);text-decoration:underline;cursor:pointer}
 .retry{margin:8px 0 4px}
+.scr{position:fixed;inset:0;z-index:40;background:#fff;color:#1d1b17;overflow:hidden;touch-action:none}
+.scr[hidden]{display:none}
+.scr svg{position:absolute;left:0;top:0;display:block}
+.scr button{border:1px solid #1d1b17;background:#fff;color:#1d1b17;border-radius:999px;padding:5px 10px;font:inherit;font-size:12px;cursor:pointer}
+.scr-x{position:absolute;top:max(10px,env(safe-area-inset-top));right:10px}
+.scr-n{position:absolute;right:6px;bottom:calc(50% + 14px);background:rgba(255,255,255,.9);border:1px solid #1d1b17;border-radius:8px;padding:3px 7px;font-size:12px;max-width:44vw;text-align:right}
+.scr-info{position:absolute;right:6px;bottom:max(6px,env(safe-area-inset-bottom));max-width:min(56vw,360px);background:rgba(255,255,255,.9);border:1px solid #1d1b17;border-radius:10px;padding:5px 7px;font-size:10.5px;line-height:1.3;display:flex;flex-direction:column;gap:4px}
+.scr-btns{display:flex;flex-wrap:wrap;gap:6px}
+.scr-aid[hidden],.scr [hidden]{display:none}
+.scr-aid{font-size:15px;font-weight:bold;display:flex;align-items:center;gap:6px}
+.scr-aid.ok{color:#1d7a33}
+.scr-arrow{display:inline-block;font-size:22px;transition:transform .15s}
+.scr-warn{color:#5a5345;font-size:9.5px}
 .sel{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--soft)}
 .sel select{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 10px;font:inherit;font-size:13px}
 .coordbox{display:none;gap:8px;margin:4px 0 8px}
@@ -59,6 +72,7 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
 <div class="bar">
   <button id="geo">📍 Use my location</button>
   <button id="circ">◯ Hide circle</button>
+  <button id="scrbtn">📱 Screen dial</button>
   <label class="sel">Inner month <select id="inner"></select></label>
   <label class="sel">Order <select id="dir"><option value="inc">increasing</option><option value="dec">decreasing</option></select></label>
   <button id="pdf" style="display:none">⬇ Download PDF</button>
@@ -74,6 +88,17 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
 <li>On the days the clocks change, the month's numbers can be 1 h off until the next month starts.</li>
 </ul>
 </main>
+<div class="scr" id="scr" hidden role="dialog" aria-label="Screen dial">
+  <svg id="scrsvg" xmlns="http://www.w3.org/2000/svg"></svg>
+  <button id="scrx" class="scr-x" aria-label="Exit screen dial">✕ Exit</button>
+  <div class="scr-n" id="scrn"><b>true N →</b> point this edge north</div>
+  <div class="scr-info" id="scrinfo">
+    <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow">➜</span> <span id="scrturn"></span></div>
+    <div class="scr-btns"><button id="scrcomp" hidden>🧭 Use phone compass</button><button id="scrsh">Show computed shadow</button></div>
+    <div id="scrnote" hidden></div>
+    <div class="scr-warn">Phone compasses can be off by several degrees; metal (including a metal stick) and magnets disturb them. Check at solar noon: the shadow should lie on the red noon line.</div>
+  </div>
+</div>
 <div class="ov" id="locov"><div class="sheet" role="dialog" aria-label="Use my location">
   <div class="sh-h"><b>📍 Use my location</b><button id="locx" aria-label="Close">✕</button></div>
   <div id="geomsg"></div>

@@ -154,6 +154,90 @@ async function liveExtras(browser, url) {
   await ctx.close();
 }
 
+// screen dial: phone flat, stick at the left-edge midpoint, true north (south in the southern hemisphere) to the right
+async function screenDial(browser, url, label, ctxOpts, place) {
+  const ctx = await browser.newContext({ ...ctxOpts, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
+  await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
+  if (place) await ctx.addInitScript(v => localStorage.setItem('sundial-place', v), JSON.stringify(place));
+  const page = await ctx.newPage(), errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.clock.setFixedTime(new Date('2026-12-05T15:34:00Z'));
+  await page.goto(url); await page.waitForSelector('#d #dialbody path');
+  await page.click('#scrbtn'); await page.waitForSelector('#scrdial path');
+  const g = await page.evaluate(() => {
+    const d = document.getElementById('scrdial'), m = d.getCTM(), W = innerWidth, H = innerHeight;
+    const map = (x, y) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f];
+    const tilted = [...d.querySelectorAll('text')].filter(t => { const c = t.getCTM(); return Math.abs(c.b) > 1e-6 * Math.abs(c.a) || c.a <= 0; }).length;
+    return { W, H, c: map(0, 0), n: map(0, -100), s: map(0, 100), e: map(100, 0), texts: d.querySelectorAll('text').length, tilted, label: document.getElementById('scrn').textContent };
+  });
+  const R = Math.min(g.W, g.H / 2), south = place && place.lat < 0, edge = south ? g.s : g.n;
+  check(`${label}: screen dial centre at the left-edge midpoint`, Math.abs(g.c[0]) < 0.5 && Math.abs(g.c[1] - g.H / 2) < 0.5, `${g.c.map(v => v.toFixed(1))} of ${g.W}×${g.H}`);
+  check(`${label}: true ${south ? 'south' : 'north'} to the right edge`, Math.abs(edge[0] - R) < 0.5 && Math.abs(edge[1] - g.H / 2) < 0.5 && new RegExp(`true ${south ? 'S' : 'N'} →`).test(g.label));
+  check(`${label}: half-disc fits the viewport`, R <= g.W + 0.5 && 2 * R <= g.H + 0.5 && g.e[1] >= -0.5 && g.e[1] <= g.H + 0.5);
+  check(`${label}: labels upright`, g.texts > 20 && g.tilted === 0, `${g.texts} labels`);
+  check(`${label}: screen dial shows no clock time`, !/\b\d{1,2}:\d{2}\b/.test(await page.innerText('#scr')));
+  await page.click('#scrx');
+  check(`${label}: exit button closes the screen dial`, await page.isHidden('#scr'));
+  await page.click('#scrbtn'); await page.keyboard.press('Escape');
+  check(`${label}: Esc closes the screen dial`, await page.isHidden('#scr'));
+  check(`${label}: screen dial, no page errors`, errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
+// compass aid, with mocked orientation events
+async function compassAid(browser, url) {
+  const mk = async ios => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
+    await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
+    await ctx.addInitScript(ios => { if (ios) window.DeviceOrientationEvent.requestPermission = () => Promise.resolve('granted'); else delete window.DeviceOrientationEvent.requestPermission; }, ios);
+    const page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
+    await page.goto(url); await page.waitForSelector('#d #dialbody path');
+    return { ctx, page, errors };
+  };
+  const fire = (page, type, props) => page.evaluate(([type, props]) => { const e = new Event(type); for (const k in props) Object.defineProperty(e, k, { value: props[k] }); window.dispatchEvent(e); }, [type, props]);
+  const state = page => page.evaluate(() => { const a = document.getElementById('scraid'); return { shown: !a.hidden, text: document.getElementById('scrturn').textContent, ok: a.classList.contains('ok'), diff: +a.dataset.diff, head: +a.dataset.heading }; });
+  const reopen = async page => { await page.click('#scrx'); await page.click('#scrbtn'); };
+
+  // Android: absolute alpha, heading = 360 − alpha
+  let { ctx, page, errors } = await mk(false);
+  await page.click('#scrbtn');
+  const declTxt = (await page.textContent('#scrn')).match(/([\d.]+)° ([EW])/), decl = declTxt ? (+declTxt[1]) * (declTxt[2] === 'E' ? 1 : -1) : 0;
+  await fire(page, 'deviceorientation', { alpha: 110, beta: 0, gamma: 0, absolute: false });
+  check('compass: relative (non-absolute) readings ignored', !(await state(page)).shown);
+  await fire(page, 'deviceorientationabsolute', { alpha: 110, beta: 0, gamma: 0, absolute: true });   // magnetic 250°
+  let st = await state(page);
+  check('compass (Android): heading from absolute alpha, corrected by declination', st.shown && Math.abs(st.head - (250 + decl)) < 0.06, `true heading ${st.head}, decl ${decl}`);
+  check('compass: turn direction and amount', st.text === `turn right ${Math.round(270 - 250 - decl)}°` && !st.ok, st.text);
+  await reopen(page);
+  await fire(page, 'deviceorientationabsolute', { alpha: 120, beta: 0, gamma: 0, absolute: true });   // magnetic 240 → turn right ~31
+  await reopen(page);
+  await fire(page, 'deviceorientationabsolute', { alpha: (360 - (300 - decl)) % 360, beta: 0, gamma: 0, absolute: true });   // true 300 → turn left 30
+  st = await state(page);
+  check('compass: turn left when past the target', st.text === 'turn left 30°', st.text);
+  await reopen(page);
+  await fire(page, 'deviceorientationabsolute', { alpha: (360 - (270 - decl)) % 360, beta: 2, gamma: -3, absolute: true });
+  st = await state(page);
+  check('compass: "aligned" at the target heading', st.ok && st.text === 'aligned', st.text);
+  await fire(page, 'deviceorientationabsolute', { alpha: (360 - (270 - decl)) % 360, beta: 35, gamma: 0, absolute: true });
+  st = await state(page);
+  check('compass: "lay the phone flat" when tilted', st.text === 'lay the phone flat' && !st.ok, st.text);
+  await reopen(page); await page.waitForTimeout(3300);
+  check('compass: aid hidden when no readings arrive', !(await state(page)).shown && !(await page.isVisible('#scrcomp')));
+  check('compass (Android): no page errors', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+
+  // iPhone: permission tap, then webkitCompassHeading
+  ({ ctx, page, errors } = await mk(true));
+  await page.click('#scrbtn');
+  check('compass (iPhone): "Use phone compass" button shown', await page.isVisible('#scrcomp'));
+  await page.click('#scrcomp'); await page.waitForTimeout(50);
+  await fire(page, 'deviceorientation', { webkitCompassHeading: 265, alpha: 0, beta: 1, gamma: 1 });
+  st = await state(page);
+  check('compass (iPhone): webkitCompassHeading path', st.shown && Math.abs(st.head - (265 + decl)) < 0.06 && st.text === `turn right ${Math.round(5 - decl)}°`, `${st.text}, heading ${st.head}`);
+  check('compass (iPhone): no page errors', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(r => server.listen(0, r));
   const url = `http://localhost:${server.address().port}/`;
@@ -164,6 +248,11 @@ async function liveExtras(browser, url) {
   await run(browser, 'Android size', pixel, url);
   await run(browser, 'desktop', { viewport: { width: 1440, height: 900 } }, url);
   await liveExtras(browser, url);
+  await screenDial(browser, url, 'iPhone size', iphone);
+  await screenDial(browser, url, 'Android size', pixel);
+  await screenDial(browser, url, 'desktop', { viewport: { width: 1440, height: 900 } });
+  await screenDial(browser, url, 'Sydney, iPhone size', iphone, { name: 'Sydney', cc: 'AU', lat: -33.8688, lng: 151.2093, tz: 'Australia/Sydney' });
+  await compassAid(browser, url);
   await browser.close(); server.close();
   const failed = results.filter(x => !x).length;
   console.log(failed ? `web: ${failed} FAILED` : `web: all ${results.length} checks PASS`);

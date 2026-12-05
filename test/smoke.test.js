@@ -48,6 +48,14 @@ function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
     await page.selectOption('#inner', '0'); await page.selectOption('#dir', 'inc');
   }
 
+  // screen dial (artifact build): opens, stick at the left-edge midpoint, north to the right, closes
+  await page.click('#scrbtn'); await page.waitForSelector('#scrdial path');
+  const sg = await page.evaluate(() => { const m = document.getElementById('scrdial').getCTM(), H = innerHeight, W = innerWidth, R = Math.min(W, H / 2);
+    return Math.abs(m.e) < 0.5 && Math.abs(m.f - H / 2) < 0.5 && Math.abs((m.c * -100 + m.e) - R) < 0.5; });
+  check('screen dial: stick at left-edge midpoint, north to the right', sg);
+  await page.click('#scrx');
+  check('screen dial: exit', await page.isHidden('#scr'));
+
   // search
   await page.fill('#q', 'porto');
   await page.waitForSelector('#results button');

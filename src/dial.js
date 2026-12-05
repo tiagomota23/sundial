@@ -77,7 +77,7 @@ var SunDial = (function(){
     var lat=opts.lat,lng=opts.lng,year=opts.year,tz=opts.tz,place=opts.place||'',temps=opts.temps;
     var ord=order(opts), q=Seq(year,ord), R=rings(lat,lng,year,tz,ord), out=[], ink='#1d1b17', accent='#b5452b', N=yearLen(year), std=stdOffset(year,tz);
     function rOf(doy){return q.rAt(q.uOf(doy));}
-    var north=lat>=0, side=north?157:23;     // label column on the side shadows avoid most
+    var north=lat>=0, side=opts.side!=null?opts.side:(north?157:23);     // label column on the side shadows avoid most (screen dial overrides it)
     out.push('<circle cx="0" cy="0" r="100" fill="#fffdf8" stroke="'+ink+'" stroke-width="0.4"/>');
     R.forEach(function(r){ r.temp=temps?temps[r.m]:null; r.col=temps?tcolor(temps[r.m]):NEUTRAL[r.k%2]; });
     R.slice().sort(function(a,b){return b.ro-a.ro;}).forEach(function(r){
@@ -86,7 +86,11 @@ var SunDial = (function(){
     // free-space bookkeeping for label placement: curve points and boxes already taken
     var pts=[], boxes=[];
     function bx(x0,y0,x1,y1){return {x0:Math.min(x0,x1),y0:Math.min(y0,y1),x1:Math.max(x0,x1),y1:Math.max(y0,y1)};}
-    function textBox(x,y,txt,fs,anchor,bold){var w=String(txt).length*fs*(bold?0.6:0.56)+0.6, h=fs*0.8+0.6, x0=anchor==='end'?x-w:anchor==='start'?x:x-w/2; return bx(x0-0.3,y-h/2,x0+w-0.3,y+h/2);}
+    // opts.rot (screen dial): the whole dial is drawn rotated by rot degrees and each label counter-rotated, so a label's box runs along the dial's y axis
+    var ROT=opts.rot||0;
+    function textBox(x,y,txt,fs,anchor,bold){var w=String(txt).length*fs*(bold?0.6:0.56)+0.6, h=fs*0.8+0.6;
+      if(ROT){var sg=ROT>0?-1:1, a0=anchor==='end'?-w:anchor==='start'?0:-w/2; return bx(x-h/2,y+sg*a0,x+h/2,y+sg*(a0+w));}
+      var x0=anchor==='end'?x-w:anchor==='start'?x:x-w/2; return bx(x0-0.3,y-h/2,x0+w-0.3,y+h/2);}
     function inDisc(b){var far=Math.max(Math.hypot(b.x0,b.y0),Math.hypot(b.x1,b.y0),Math.hypot(b.x0,b.y1),Math.hypot(b.x1,b.y1));
       var nx=Math.max(b.x0,Math.min(0,b.x1)), ny=Math.max(b.y0,Math.min(0,b.y1)); return far<=R_OUT-0.4&&Math.hypot(nx,ny)>=R_IN+0.4;}
     function hits(b,list){for(var i=0;i<list.length;i++){var o=list[i]; if(b.x0<o.x1&&b.x1>o.x0&&b.y0<o.y1&&b.y1>o.y0) return true;} return false;}
@@ -168,9 +172,11 @@ var SunDial = (function(){
       var cand=list.filter(function(e,i){return i%2===0;}).sort(function(a,b){return Math.abs(a.u-uWant)-Math.abs(b.u-uWant);});
       var allPts=pts.concat(edgePts);
       for(var i=0;i<cand.length;i++){
-        var x=cand[i].p[0], y=cand[i].p[1], out1=x<0?-1:1;
-        var opts2=[[x+out1*1.4,y,out1<0?'end':'start'],[x-out1*1.4,y,out1<0?'start':'end']];
-        if(sides!=='lr') opts2.push([x,y-2.4,'middle'],[x,y+2.4,'middle']);
+        var x=cand[i].p[0], y=cand[i].p[1], out1=x<0?-1:1, opts2;
+        if(ROT){ var sy=ROT>0?-1:1;   // screen-right is dial -y (rot 90) or +y (rot -90)
+          opts2=[[x,y+sy*1.4,'start'],[x,y-sy*1.4,'end'],[x-2.4,y,'middle'],[x+2.4,y,'middle']]; }
+        else { opts2=[[x+out1*1.4,y,out1<0?'end':'start'],[x-out1*1.4,y,out1<0?'start':'end']];
+          if(sides!=='lr') opts2.push([x,y-2.4,'middle'],[x,y+2.4,'middle']); }
         for(var j=0;j<opts2.length;j++){
           var o=opts2[j], b=textBox(o[0],o[1],txt,2.4,o[2],true);
           if(inDisc(b)&&!hits(b,boxes)&&!onCurve(b,allPts)){boxes.push(b); return o;}
@@ -185,11 +191,13 @@ var SunDial = (function(){
     var stick=opts.stick;
     out.push('<circle cx="0" cy="0" r="2.5" fill="none" stroke="'+ink+'" stroke-width="0.3"/>');
     out.push('<path d="M-5 0H-3M3 0H5M0 -5V-3M0 3V5" stroke="'+ink+'" stroke-width="0.3"/>');
+    if(!ROT){
     out.push('<text x="0" y="-11" font-size="2.6" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">'+xml(place)+'</text>');
     out.push('<text x="0" y="-7.5" font-size="2.1" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">'+(stick?'stick '+(stick/10)+' cm, vertical':'vertical stick')+'</text>');
     if(R.some(function(r){return r.dst;})) out.push('<text x="0" y="10" font-size="2.1" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">* summer time</text>');
     var ot=orderText(year,ord);
     out.push('<text x="0" y="13.2" font-size="2.1" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">'+ot.centre+' here → '+ot.rim+' at rim</text>');
+    }
     return {body:out.join('\n'), rings:R};
   }
   // Whole-hour line segments for one month only (used to highlight the current month)

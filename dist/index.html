@@ -24,6 +24,19 @@ svg{width:100%;height:auto;display:block}
 #geomsg,#pdfmsg{font-size:13px;color:var(--soft);margin:4px 0}
 .link{all:unset;color:var(--acc);text-decoration:underline;cursor:pointer}
 .retry{margin:8px 0 4px}
+.scr{position:fixed;inset:0;z-index:40;background:#fff;color:#1d1b17;overflow:hidden;touch-action:none}
+.scr[hidden]{display:none}
+.scr svg{position:absolute;left:0;top:0;display:block}
+.scr button{border:1px solid #1d1b17;background:#fff;color:#1d1b17;border-radius:999px;padding:5px 10px;font:inherit;font-size:12px;cursor:pointer}
+.scr-x{position:absolute;top:max(10px,env(safe-area-inset-top));right:10px}
+.scr-n{position:absolute;right:6px;bottom:calc(50% + 14px);background:rgba(255,255,255,.9);border:1px solid #1d1b17;border-radius:8px;padding:3px 7px;font-size:12px;max-width:44vw;text-align:right}
+.scr-info{position:absolute;right:6px;bottom:max(6px,env(safe-area-inset-bottom));max-width:min(56vw,360px);background:rgba(255,255,255,.9);border:1px solid #1d1b17;border-radius:10px;padding:5px 7px;font-size:10.5px;line-height:1.3;display:flex;flex-direction:column;gap:4px}
+.scr-btns{display:flex;flex-wrap:wrap;gap:6px}
+.scr-aid[hidden],.scr [hidden]{display:none}
+.scr-aid{font-size:15px;font-weight:bold;display:flex;align-items:center;gap:6px}
+.scr-aid.ok{color:#1d7a33}
+.scr-arrow{display:inline-block;font-size:22px;transition:transform .15s}
+.scr-warn{color:#5a5345;font-size:9.5px}
 .sel{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--soft)}
 .sel select{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 10px;font:inherit;font-size:13px}
 .coordbox{display:none;gap:8px;margin:4px 0 8px}
@@ -59,6 +72,7 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
 <div class="bar">
   <button id="geo">📍 Use my location</button>
   <button id="circ">◯ Hide circle</button>
+  <button id="scrbtn">📱 Screen dial</button>
   <label class="sel">Inner month <select id="inner"></select></label>
   <label class="sel">Order <select id="dir"><option value="inc">increasing</option><option value="dec">decreasing</option></select></label>
   <button id="pdf" style="display:none">⬇ Download PDF</button>
@@ -74,6 +88,17 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
 <li>On the days the clocks change, the month's numbers can be 1 h off until the next month starts.</li>
 </ul>
 </main>
+<div class="scr" id="scr" hidden role="dialog" aria-label="Screen dial">
+  <svg id="scrsvg" xmlns="http://www.w3.org/2000/svg"></svg>
+  <button id="scrx" class="scr-x" aria-label="Exit screen dial">✕ Exit</button>
+  <div class="scr-n" id="scrn"><b>true N →</b> point this edge north</div>
+  <div class="scr-info" id="scrinfo">
+    <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow">➜</span> <span id="scrturn"></span></div>
+    <div class="scr-btns"><button id="scrcomp" hidden>🧭 Use phone compass</button><button id="scrsh">Show computed shadow</button></div>
+    <div id="scrnote" hidden></div>
+    <div class="scr-warn">Phone compasses can be off by several degrees; metal (including a metal stick) and magnets disturb them. Check at solar noon: the shadow should lie on the red noon line.</div>
+  </div>
+</div>
 <div class="ov" id="locov"><div class="sheet" role="dialog" aria-label="Use my location">
   <div class="sh-h"><b>📍 Use my location</b><button id="locx" aria-label="Close">✕</button></div>
   <div id="geomsg"></div>
@@ -161,7 +186,7 @@ var SunDial = (function(){
     var lat=opts.lat,lng=opts.lng,year=opts.year,tz=opts.tz,place=opts.place||'',temps=opts.temps;
     var ord=order(opts), q=Seq(year,ord), R=rings(lat,lng,year,tz,ord), out=[], ink='#1d1b17', accent='#b5452b', N=yearLen(year), std=stdOffset(year,tz);
     function rOf(doy){return q.rAt(q.uOf(doy));}
-    var north=lat>=0, side=north?157:23;     // label column on the side shadows avoid most
+    var north=lat>=0, side=opts.side!=null?opts.side:(north?157:23);     // label column on the side shadows avoid most (screen dial overrides it)
     out.push('<circle cx="0" cy="0" r="100" fill="#fffdf8" stroke="'+ink+'" stroke-width="0.4"/>');
     R.forEach(function(r){ r.temp=temps?temps[r.m]:null; r.col=temps?tcolor(temps[r.m]):NEUTRAL[r.k%2]; });
     R.slice().sort(function(a,b){return b.ro-a.ro;}).forEach(function(r){
@@ -170,7 +195,11 @@ var SunDial = (function(){
     // free-space bookkeeping for label placement: curve points and boxes already taken
     var pts=[], boxes=[];
     function bx(x0,y0,x1,y1){return {x0:Math.min(x0,x1),y0:Math.min(y0,y1),x1:Math.max(x0,x1),y1:Math.max(y0,y1)};}
-    function textBox(x,y,txt,fs,anchor,bold){var w=String(txt).length*fs*(bold?0.6:0.56)+0.6, h=fs*0.8+0.6, x0=anchor==='end'?x-w:anchor==='start'?x:x-w/2; return bx(x0-0.3,y-h/2,x0+w-0.3,y+h/2);}
+    // opts.rot (screen dial): the whole dial is drawn rotated by rot degrees and each label counter-rotated, so a label's box runs along the dial's y axis
+    var ROT=opts.rot||0;
+    function textBox(x,y,txt,fs,anchor,bold){var w=String(txt).length*fs*(bold?0.6:0.56)+0.6, h=fs*0.8+0.6;
+      if(ROT){var sg=ROT>0?-1:1, a0=anchor==='end'?-w:anchor==='start'?0:-w/2; return bx(x-h/2,y+sg*a0,x+h/2,y+sg*(a0+w));}
+      var x0=anchor==='end'?x-w:anchor==='start'?x:x-w/2; return bx(x0-0.3,y-h/2,x0+w-0.3,y+h/2);}
     function inDisc(b){var far=Math.max(Math.hypot(b.x0,b.y0),Math.hypot(b.x1,b.y0),Math.hypot(b.x0,b.y1),Math.hypot(b.x1,b.y1));
       var nx=Math.max(b.x0,Math.min(0,b.x1)), ny=Math.max(b.y0,Math.min(0,b.y1)); return far<=R_OUT-0.4&&Math.hypot(nx,ny)>=R_IN+0.4;}
     function hits(b,list){for(var i=0;i<list.length;i++){var o=list[i]; if(b.x0<o.x1&&b.x1>o.x0&&b.y0<o.y1&&b.y1>o.y0) return true;} return false;}
@@ -252,9 +281,11 @@ var SunDial = (function(){
       var cand=list.filter(function(e,i){return i%2===0;}).sort(function(a,b){return Math.abs(a.u-uWant)-Math.abs(b.u-uWant);});
       var allPts=pts.concat(edgePts);
       for(var i=0;i<cand.length;i++){
-        var x=cand[i].p[0], y=cand[i].p[1], out1=x<0?-1:1;
-        var opts2=[[x+out1*1.4,y,out1<0?'end':'start'],[x-out1*1.4,y,out1<0?'start':'end']];
-        if(sides!=='lr') opts2.push([x,y-2.4,'middle'],[x,y+2.4,'middle']);
+        var x=cand[i].p[0], y=cand[i].p[1], out1=x<0?-1:1, opts2;
+        if(ROT){ var sy=ROT>0?-1:1;   // screen-right is dial -y (rot 90) or +y (rot -90)
+          opts2=[[x,y+sy*1.4,'start'],[x,y-sy*1.4,'end'],[x-2.4,y,'middle'],[x+2.4,y,'middle']]; }
+        else { opts2=[[x+out1*1.4,y,out1<0?'end':'start'],[x-out1*1.4,y,out1<0?'start':'end']];
+          if(sides!=='lr') opts2.push([x,y-2.4,'middle'],[x,y+2.4,'middle']); }
         for(var j=0;j<opts2.length;j++){
           var o=opts2[j], b=textBox(o[0],o[1],txt,2.4,o[2],true);
           if(inDisc(b)&&!hits(b,boxes)&&!onCurve(b,allPts)){boxes.push(b); return o;}
@@ -269,11 +300,13 @@ var SunDial = (function(){
     var stick=opts.stick;
     out.push('<circle cx="0" cy="0" r="2.5" fill="none" stroke="'+ink+'" stroke-width="0.3"/>');
     out.push('<path d="M-5 0H-3M3 0H5M0 -5V-3M0 3V5" stroke="'+ink+'" stroke-width="0.3"/>');
+    if(!ROT){
     out.push('<text x="0" y="-11" font-size="2.6" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">'+xml(place)+'</text>');
     out.push('<text x="0" y="-7.5" font-size="2.1" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">'+(stick?'stick '+(stick/10)+' cm, vertical':'vertical stick')+'</text>');
     if(R.some(function(r){return r.dst;})) out.push('<text x="0" y="10" font-size="2.1" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">* summer time</text>');
     var ot=orderText(year,ord);
     out.push('<text x="0" y="13.2" font-size="2.1" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">'+ot.centre+' here → '+ot.rim+' at rim</text>');
+    }
     return {body:out.join('\n'), rings:R};
   }
   // Whole-hour line segments for one month only (used to highlight the current month)
@@ -558,6 +591,95 @@ function draw(){
   }
   $('d').innerHTML='<g id="dialbody">'+b.body+base+'</g>'+extra; $('now').innerHTML=txt;
 }
+// ---- Screen dial: the phone lies flat, left edge against a vertical stick, right edge pointing true north
+// (south in the southern hemisphere). Only that half of the dial is drawn, filling the screen.
+var SCR={open:false, shadow:false, lock:null, head:null, timer:null, listening:null};
+function scrLayout(p){return p.lat>=0?{rot:90,target:270,edge:'north',half:'N'}:{rot:-90,target:90,edge:'south',half:'S'};}
+function scrDraw(){
+  if(!SCR.open||!cur) return;
+  var p=cur, L=scrLayout(p), W=window.innerWidth, H=window.innerHeight, R=Math.min(W,H/2), k=R/100;
+  var key=placeKey(p)+'|scr'; if(!cache[key]) cache[key]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick,inner:ORD.inner,dir:ORD.dir,side:L.rot>0?288:108,rot:L.rot});
+  var now=new Date(), s=SunDial.sunPos(now,p.lat,p.lng), extra='';
+  if(SCR.shadow&&s.alt>0.5){var e=SunDial.P(s.shadow,100); extra='<line id="scrshadow" x1="0" y1="0" x2="'+e[0].toFixed(2)+'" y2="'+e[1].toFixed(2)+'" stroke="#000" stroke-width="2.5" opacity=".45" stroke-linecap="round"/>';}
+  var svg=$('scrsvg'); svg.setAttribute('width',W); svg.setAttribute('height',H); svg.setAttribute('viewBox','0 0 '+W+' '+H);
+  var g='<g id="scrdial" transform="translate(0 '+(H/2).toFixed(1)+') scale('+k.toFixed(4)+') rotate('+L.rot+')">'+cache[key].body+extra+'</g>';
+  // stick point: half-circle notch on the left edge plus a cross
+  g+='<g stroke="#1d1b17" fill="none" stroke-width="2"><path d="M0 '+(H/2-16)+' A16 16 0 0 1 0 '+(H/2+16)+'"/><path d="M0 '+(H/2)+' H26 M8 '+(H/2-8)+' V'+(H/2+8)+'"/></g><circle id="scrstick" cx="0" cy="'+(H/2)+'" r="4" fill="#b5452b"/>';
+  svg.innerHTML=g;
+  // keep every label upright on the screen
+  Array.prototype.forEach.call(svg.querySelectorAll('#scrdial text'),function(t){t.setAttribute('transform','rotate('+(-L.rot)+' '+t.getAttribute('x')+' '+t.getAttribute('y')+')');});
+  var d=p.decl;
+  $('scrn').innerHTML='<b>true '+L.half+' →</b> point this edge '+L.edge+(d!=null?'<br><small>compass: true '+L.half+' is '+Math.abs(d).toFixed(1)+'° '+(d>=0?'E':'W')+' of magnetic '+L.half+'</small>':'');
+  var hidden=cache[key].rings.filter(function(r){return p.lat>=0?r.dec>p.lat:r.dec<p.lat;}).map(function(r){return r.name;});
+  $('scrnote').textContent=hidden.length?'In '+hidden.join(', ')+' the noon shadow falls on the half not shown.':'';
+  $('scrnote').hidden=!hidden.length;
+  $('scrsh').textContent=SCR.shadow?'Hide computed shadow':'Show computed shadow';
+}
+function scrOpen(){
+  if(!cur) return; SCR.open=true; $('scr').hidden=false; document.documentElement.style.overflow='hidden';
+  try{history.pushState({scr:1},'');}catch(e){}
+  var el=$('scr'); try{var fs=el.requestFullscreen||el.webkitRequestFullscreen; if(fs){var r=fs.call(el); if(r&&r.catch) r.catch(function(){});}}catch(e){}
+  scrWake(); scrDraw(); compStart(false);
+}
+function scrClose(fromPop){
+  if(!SCR.open) return; SCR.open=false; $('scr').hidden=true; document.documentElement.style.overflow='';
+  try{if(document.fullscreenElement&&document.exitFullscreen) document.exitFullscreen().catch(function(){});}catch(e){}
+  try{if(SCR.lock) SCR.lock.release().catch(function(){});}catch(e){} SCR.lock=null;
+  compStop();
+  if(!fromPop){try{if(history.state&&history.state.scr) history.back();}catch(e){}}
+}
+function scrWake(){try{if(navigator.wakeLock&&navigator.wakeLock.request) navigator.wakeLock.request('screen').then(function(l){SCR.lock=l;},function(){});}catch(e){}}
+document.addEventListener('visibilitychange',function(){if(SCR.open&&document.visibilityState==='visible') scrWake();});
+window.addEventListener('popstate',function(){if(SCR.open) scrClose(true);});
+window.addEventListener('resize',function(){if(SCR.open) scrDraw();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&SCR.open) scrClose(false);});
+$('scrbtn').onclick=scrOpen; $('scrx').onclick=function(){scrClose(false);};
+$('scrsh').onclick=function(){SCR.shadow=!SCR.shadow; scrDraw();};
+// ---- Compass aid: live "turn left/right" towards the layout's target heading (top of the phone pointing true W, or E)
+function compHandler(abs){
+  return function(e){
+    var mag=null;
+    if(typeof e.webkitCompassHeading==='number'&&isFinite(e.webkitCompassHeading)) mag=e.webkitCompassHeading;   // iPhone/iPad: magnetic heading of the top
+    else if((abs||e.absolute===true)&&typeof e.alpha==='number'&&isFinite(e.alpha)) mag=((360-e.alpha)%360+360)%360;   // Android: absolute alpha
+    if(mag==null) return;
+    compReading(mag, e.beta, e.gamma);
+  };
+}
+function compReading(mag,beta,gamma){
+  if(!SCR.open||!cur) return;
+  clearTimeout(SCR.timer); SCR.timer=null; $('scrcomp').hidden=true;
+  var tr=((mag+(cur.decl||0))%360+360)%360, a=tr*Math.PI/180;
+  if(SCR.head==null) SCR.head={x:Math.cos(a),y:Math.sin(a)}; else {SCR.head.x+=0.25*(Math.cos(a)-SCR.head.x); SCR.head.y+=0.25*(Math.sin(a)-SCR.head.y);}
+  var h=(Math.atan2(SCR.head.y,SCR.head.x)*180/Math.PI+360)%360, L=scrLayout(cur);
+  var diff=((L.target-h)%360+540)%360-180;   // + = turn right (clockwise seen from above)
+  var aid=$('scraid'); aid.hidden=false;
+  if(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15)){aid.classList.remove('ok'); $('scrturn').textContent='lay the phone flat'; $('scrarrow').style.visibility='hidden'; return;}
+  $('scrarrow').style.visibility=''; $('scrarrow').style.transform='rotate('+(-diff).toFixed(1)+'deg)';
+  var ok=Math.abs(diff)<=2; aid.classList.toggle('ok',ok);
+  $('scrturn').textContent=ok?'aligned':('turn '+(diff>0?'right':'left')+' '+Math.round(Math.abs(diff))+'°');
+  aid.dataset.diff=diff.toFixed(2); aid.dataset.heading=h.toFixed(2);
+}
+function compListen(){
+  compStop(true); SCR.head=null; SCR.listening=[];
+  [['deviceorientationabsolute',true],['deviceorientation',false]].forEach(function(x){var fn=compHandler(x[1]); window.addEventListener(x[0],fn); SCR.listening.push([x[0],fn]);});
+  SCR.timer=setTimeout(function(){ compStop(true); $('scraid').hidden=true; if(SCR.asked) $('scrcomp').hidden=true; },3000);
+}
+function compStop(keepUI){
+  (SCR.listening||[]).forEach(function(x){window.removeEventListener(x[0],x[1]);}); SCR.listening=null;
+  clearTimeout(SCR.timer); SCR.timer=null; if(!keepUI) $('scraid').hidden=true;
+}
+function compStart(){
+  $('scraid').hidden=true; SCR.asked=false;
+  var DOE=window.DeviceOrientationEvent; if(!DOE){ $('scrcomp').hidden=true; return; }
+  // iPhone/iPad need a tap to allow the sensor; elsewhere readings simply arrive (or not, and the aid stays hidden)
+  $('scrcomp').hidden=typeof DOE.requestPermission!=='function';
+  compListen();
+}
+$('scrcomp').onclick=function(){
+  var DOE=window.DeviceOrientationEvent;
+  SCR.asked=true;
+  try{DOE.requestPermission().then(function(r){ if(r==='granted') compListen(); else $('scrcomp').hidden=true; },function(){ $('scrcomp').hidden=true; });}catch(e){$('scrcomp').hidden=true;}
+};
 // search UI
 var tmr;
 function openOv(){$('locov').classList.add('open');}
@@ -616,7 +738,7 @@ $('coordgo').onclick=function(){
 var start=PRESETS[0];
 try{var sv=JSON.parse(localStorage.getItem('sundial-place')||'null'); if(sv&&typeof sv.lat==='number') start=sv;}catch(e){}
 setPlace({name:start.name,cc:start.cc,lat:start.lat,lng:start.lng,tz:start.tz},false);
-setInterval(draw,30000);
+setInterval(function(){draw(); scrDraw();},30000);
 })();
 </script>
 </body></html>

@@ -176,6 +176,95 @@ function draw(){
   }
   $('d').innerHTML='<g id="dialbody">'+b.body+base+'</g>'+extra; $('now').innerHTML=txt;
 }
+// ---- Screen dial: the phone lies flat, left edge against a vertical stick, right edge pointing true north
+// (south in the southern hemisphere). Only that half of the dial is drawn, filling the screen.
+var SCR={open:false, shadow:false, lock:null, head:null, timer:null, listening:null};
+function scrLayout(p){return p.lat>=0?{rot:90,target:270,edge:'north',half:'N'}:{rot:-90,target:90,edge:'south',half:'S'};}
+function scrDraw(){
+  if(!SCR.open||!cur) return;
+  var p=cur, L=scrLayout(p), W=window.innerWidth, H=window.innerHeight, R=Math.min(W,H/2), k=R/100;
+  var key=placeKey(p)+'|scr'; if(!cache[key]) cache[key]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick,inner:ORD.inner,dir:ORD.dir,side:L.rot>0?288:108,rot:L.rot});
+  var now=new Date(), s=SunDial.sunPos(now,p.lat,p.lng), extra='';
+  if(SCR.shadow&&s.alt>0.5){var e=SunDial.P(s.shadow,100); extra='<line id="scrshadow" x1="0" y1="0" x2="'+e[0].toFixed(2)+'" y2="'+e[1].toFixed(2)+'" stroke="#000" stroke-width="2.5" opacity=".45" stroke-linecap="round"/>';}
+  var svg=$('scrsvg'); svg.setAttribute('width',W); svg.setAttribute('height',H); svg.setAttribute('viewBox','0 0 '+W+' '+H);
+  var g='<g id="scrdial" transform="translate(0 '+(H/2).toFixed(1)+') scale('+k.toFixed(4)+') rotate('+L.rot+')">'+cache[key].body+extra+'</g>';
+  // stick point: half-circle notch on the left edge plus a cross
+  g+='<g stroke="#1d1b17" fill="none" stroke-width="2"><path d="M0 '+(H/2-16)+' A16 16 0 0 1 0 '+(H/2+16)+'"/><path d="M0 '+(H/2)+' H26 M8 '+(H/2-8)+' V'+(H/2+8)+'"/></g><circle id="scrstick" cx="0" cy="'+(H/2)+'" r="4" fill="#b5452b"/>';
+  svg.innerHTML=g;
+  // keep every label upright on the screen
+  Array.prototype.forEach.call(svg.querySelectorAll('#scrdial text'),function(t){t.setAttribute('transform','rotate('+(-L.rot)+' '+t.getAttribute('x')+' '+t.getAttribute('y')+')');});
+  var d=p.decl;
+  $('scrn').innerHTML='<b>true '+L.half+' →</b> point this edge '+L.edge+(d!=null?'<br><small>compass: true '+L.half+' is '+Math.abs(d).toFixed(1)+'° '+(d>=0?'E':'W')+' of magnetic '+L.half+'</small>':'');
+  var hidden=cache[key].rings.filter(function(r){return p.lat>=0?r.dec>p.lat:r.dec<p.lat;}).map(function(r){return r.name;});
+  $('scrnote').textContent=hidden.length?'In '+hidden.join(', ')+' the noon shadow falls on the half not shown.':'';
+  $('scrnote').hidden=!hidden.length;
+  $('scrsh').textContent=SCR.shadow?'Hide computed shadow':'Show computed shadow';
+}
+function scrOpen(){
+  if(!cur) return; SCR.open=true; $('scr').hidden=false; document.documentElement.style.overflow='hidden';
+  try{history.pushState({scr:1},'');}catch(e){}
+  var el=$('scr'); try{var fs=el.requestFullscreen||el.webkitRequestFullscreen; if(fs){var r=fs.call(el); if(r&&r.catch) r.catch(function(){});}}catch(e){}
+  scrWake(); scrDraw(); compStart(false);
+}
+function scrClose(fromPop){
+  if(!SCR.open) return; SCR.open=false; $('scr').hidden=true; document.documentElement.style.overflow='';
+  try{if(document.fullscreenElement&&document.exitFullscreen) document.exitFullscreen().catch(function(){});}catch(e){}
+  try{if(SCR.lock) SCR.lock.release().catch(function(){});}catch(e){} SCR.lock=null;
+  compStop();
+  if(!fromPop){try{if(history.state&&history.state.scr) history.back();}catch(e){}}
+}
+function scrWake(){try{if(navigator.wakeLock&&navigator.wakeLock.request) navigator.wakeLock.request('screen').then(function(l){SCR.lock=l;},function(){});}catch(e){}}
+document.addEventListener('visibilitychange',function(){if(SCR.open&&document.visibilityState==='visible') scrWake();});
+window.addEventListener('popstate',function(){if(SCR.open) scrClose(true);});
+window.addEventListener('resize',function(){if(SCR.open) scrDraw();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'&&SCR.open) scrClose(false);});
+$('scrbtn').onclick=scrOpen; $('scrx').onclick=function(){scrClose(false);};
+$('scrsh').onclick=function(){SCR.shadow=!SCR.shadow; scrDraw();};
+// ---- Compass aid: live "turn left/right" towards the layout's target heading (top of the phone pointing true W, or E)
+function compHandler(abs){
+  return function(e){
+    var mag=null;
+    if(typeof e.webkitCompassHeading==='number'&&isFinite(e.webkitCompassHeading)) mag=e.webkitCompassHeading;   // iPhone/iPad: magnetic heading of the top
+    else if((abs||e.absolute===true)&&typeof e.alpha==='number'&&isFinite(e.alpha)) mag=((360-e.alpha)%360+360)%360;   // Android: absolute alpha
+    if(mag==null) return;
+    compReading(mag, e.beta, e.gamma);
+  };
+}
+function compReading(mag,beta,gamma){
+  if(!SCR.open||!cur) return;
+  clearTimeout(SCR.timer); SCR.timer=null; $('scrcomp').hidden=true;
+  var tr=((mag+(cur.decl||0))%360+360)%360, a=tr*Math.PI/180;
+  if(SCR.head==null) SCR.head={x:Math.cos(a),y:Math.sin(a)}; else {SCR.head.x+=0.25*(Math.cos(a)-SCR.head.x); SCR.head.y+=0.25*(Math.sin(a)-SCR.head.y);}
+  var h=(Math.atan2(SCR.head.y,SCR.head.x)*180/Math.PI+360)%360, L=scrLayout(cur);
+  var diff=((L.target-h)%360+540)%360-180;   // + = turn right (clockwise seen from above)
+  var aid=$('scraid'); aid.hidden=false;
+  if(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15)){aid.classList.remove('ok'); $('scrturn').textContent='lay the phone flat'; $('scrarrow').style.visibility='hidden'; return;}
+  $('scrarrow').style.visibility=''; $('scrarrow').style.transform='rotate('+(-diff).toFixed(1)+'deg)';
+  var ok=Math.abs(diff)<=2; aid.classList.toggle('ok',ok);
+  $('scrturn').textContent=ok?'aligned':('turn '+(diff>0?'right':'left')+' '+Math.round(Math.abs(diff))+'°');
+  aid.dataset.diff=diff.toFixed(2); aid.dataset.heading=h.toFixed(2);
+}
+function compListen(){
+  compStop(true); SCR.head=null; SCR.listening=[];
+  [['deviceorientationabsolute',true],['deviceorientation',false]].forEach(function(x){var fn=compHandler(x[1]); window.addEventListener(x[0],fn); SCR.listening.push([x[0],fn]);});
+  SCR.timer=setTimeout(function(){ compStop(true); $('scraid').hidden=true; if(SCR.asked) $('scrcomp').hidden=true; },3000);
+}
+function compStop(keepUI){
+  (SCR.listening||[]).forEach(function(x){window.removeEventListener(x[0],x[1]);}); SCR.listening=null;
+  clearTimeout(SCR.timer); SCR.timer=null; if(!keepUI) $('scraid').hidden=true;
+}
+function compStart(){
+  $('scraid').hidden=true; SCR.asked=false;
+  var DOE=window.DeviceOrientationEvent; if(!DOE){ $('scrcomp').hidden=true; return; }
+  // iPhone/iPad need a tap to allow the sensor; elsewhere readings simply arrive (or not, and the aid stays hidden)
+  $('scrcomp').hidden=typeof DOE.requestPermission!=='function';
+  compListen();
+}
+$('scrcomp').onclick=function(){
+  var DOE=window.DeviceOrientationEvent;
+  SCR.asked=true;
+  try{DOE.requestPermission().then(function(r){ if(r==='granted') compListen(); else $('scrcomp').hidden=true; },function(){ $('scrcomp').hidden=true; });}catch(e){$('scrcomp').hidden=true;}
+};
 // search UI
 var tmr;
 function openOv(){$('locov').classList.add('open');}
@@ -234,5 +323,5 @@ $('coordgo').onclick=function(){
 var start=PRESETS[0];
 try{var sv=JSON.parse(localStorage.getItem('sundial-place')||'null'); if(sv&&typeof sv.lat==='number') start=sv;}catch(e){}
 setPlace({name:start.name,cc:start.cc,lat:start.lat,lng:start.lng,tz:start.tz},false);
-setInterval(draw,30000);
+setInterval(function(){draw(); scrDraw();},30000);
 })();

@@ -1,0 +1,73 @@
+# Sundial · 20 cm
+
+A web page that draws a **horizontal sundial with a vertical stick at the centre** (an azimuthal sundial) for any place on Earth. You print it on A4, glue it to a board and put a rod in the middle. `dist/index.html` is a single self-contained file. It is the same page as the published Claude artifact.
+
+## What it draws
+
+— Disc and units: a 20 cm disc, drawn in millimetres (radius 100). Hour lines are **shadow directions**, so they don't depend on the stick's height.
+— Months: in calendar order, 1 Jan at the rim (r = 95) → 31 Dec by the stick (r = 20). The radius changes continuously with the day of the year, so each hour line is one unbroken curve and is exact every day.
+— Hours: curves are in standard time. Labels show legal clock time for each month, and summer-time months are marked `*`. Whole hours are solid, half hours dashed.
+— Colours: orange = sunrise shadow, purple = sunset shadow, red line + dots = solar noon. The red arrow points to true south. The blue dashed line is compass south (WMM-2025, via `geomagnetism`).
+— Stick height: `ceil(100·tan(90−|lat|+23.44))/10 cm + 1 cm` (38 cm in Lisbon), so the shadow always passes the rim. Where the sun can reach ≥ 85°, the page says so instead.
+— Band colours: average monthly temperature in 6 fixed bins (<11, 11–14, 14–17, 17–20, 20–23, ≥23 °C). Lisboa uses IPMA 1991–2020 normals. Castelo de Bode (39.545, −8.320) uses approximate Tomar averages. For any other place the page asks Claude for an estimate through the artifact `sample` capability, labels it "Claude estimate — approximate" and caches it per place.
+— Page: city search (exact matches, then prefix, then substring, ranked by population; `name, country` filters); a "Use my location" pop-up with the paste-coordinates box shown at once and a 5 s fallback; a live, semi-transparent shadow with the current month's band shaded darker; a reading circle on the shadow; a light/dark/auto theme for the page only (the dial never changes); Download PDF through the artifact `downloads` capability.
+— The page never shows the clock time. You read the time from the dial.
+
+## Layout
+
+```
+src/page.html            HTML + CSS with placeholders /*LIBS*/ /*CITIES*/ /*DIAL*/ /*PDF*/ /*APP*/
+src/dial.js              SunDial: sun position, dial geometry, SVG generator (also a Node module)
+src/pdf.js               PDFX: in-page A4 PDF export (jsPDF + svg2pdf from cdn.jsdelivr.net)
+src/app.js               page logic
+scripts/libs-entry.js    tz-lookup + geomagnetism → build/libs.js (esbuild)
+scripts/build-cities.js  all-the-cities + tz-lookup → build/cities.js (≥ 5,000 people, by population)
+scripts/assemble.py      inlines everything → dist/index.html
+scripts/build-print.js   A4 print sheets (SVG + PDF via rsvg-convert) → print/
+test/numeric.test.js     sun positions vs astronomy-engine
+test/smoke.test.js       Playwright smoke test of dist/index.html
+```
+
+City rows are `name|CC|lat|lng|pop_k|tzIndex`, `;`-separated. `TZS` lists time zones in order of first appearance.
+
+## Build
+
+```bash
+npm install
+```
+
+```bash
+npm run build
+```
+
+This writes `dist/index.html` (about 1.75 MB). The only network fetches it makes at runtime are the two PDF libraries from `cdn.jsdelivr.net`, and only when you press Download PDF.
+
+```bash
+npm test
+```
+
+This runs the build, the numeric test and the smoke test. The smoke test needs Playwright with Chromium. The numeric test compares `SunDial.sunPos` with astronomy-engine at 7 places × 6 dates every 30 min, sun ≥ 5°. It passes when the angular error of the sun's position is ≤ 0.3° (currently 0.22° at worst).
+
+## Print
+
+```bash
+npm run print -- --year 2027
+```
+
+This needs `rsvg-convert` (`apt-get install librsvg2-bin` / `brew install librsvg`). It writes `print/sundial-lisboa-<year>.pdf` and `print/sundial-castelo-de-bode-<year>.pdf`, plus their SVGs. Without `--year` it uses the current year. The dial depends on the year (summer-time dates, leap years).
+
+When printing:
+
+— Print at **100 % / "Actual size"**, never "Fit to page".
+— Measure the **50 mm bar** on the sheet.
+— Measure the disc: it must be **200 mm across and 200 mm top to bottom**. If the two differ, your printer is stretching one axis.
+
+## Known limits
+
+— Geolocation is usually blocked inside the Claude app. Pasting coordinates (e.g. `39.545, -8.32`) is the real path.
+— Temperatures outside Lisboa and Castelo de Bode are Claude estimates, not measured data.
+— The reading in the middle of a band uses the 15th's position. The lines themselves are exact for every day.
+— Around the clock changes, the numbers are 1 h off for the days of that month that fall on the other side of the change.
+— The sun model is a compact formula, not a full ephemeris. Sun position errors are ≤ 0.22° against astronomy-engine. Shadow *direction* errors grow when the sun is nearly overhead (up to about 6° in the tropics at noon around the equinoxes). That only happens where the page already says the sun can pass (nearly) overhead.
+— Magnetic declination comes from WMM-2025, which is valid until Nov 2029.
+— The year is fixed when the page loads (the current year). The print script takes `--year`.

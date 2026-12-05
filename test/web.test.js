@@ -252,6 +252,15 @@ async function compassAid(browser, url) {
   await reopen(page);
   await fire(page, 'deviceorientationabsolute', { alpha: (360 - (269 - decl)) % 360, beta: 0, gamma: 0, absolute: true });
   check('compass: within ±2° the arc becomes ✓ aligned', (await state(page)).text === '✓ aligned');
+  const green = () => page.evaluate(() => { const b = document.getElementById('scrn'); return b.classList.contains('green') && getComputedStyle(b).backgroundColor === 'rgb(29, 122, 51)'; });
+  check('compass: whole box green when aligned', await green());
+  for (let i = 0; i < 25; i++) await fire(page, 'deviceorientationabsolute', { alpha: (360 - (267.5 - decl)) % 360, beta: 0, gamma: 0, absolute: true });
+  check('compass: stays green at 2.5° after being aligned (hysteresis)', await green() && Math.abs(Math.abs((await state(page)).diff) - 2.5) < 0.1);
+  for (let i = 0; i < 25; i++) await fire(page, 'deviceorientationabsolute', { alpha: (360 - (260 - decl)) % 360, beta: 0, gamma: 0, absolute: true });
+  check('compass: back to the white box at 10° off', !(await green()) && (await state(page)).text === '↻ 10°');
+  await reopen(page);
+  await fire(page, 'deviceorientationabsolute', { alpha: (360 - (267.5 - decl)) % 360, beta: 0, gamma: 0, absolute: true });
+  check('compass: 2.5° off from the start is not aligned yet', !(await green()));
   await reopen(page);
   for (let i = 0; i < 12; i++) await fire(page, 'deviceorientationabsolute', { alpha: i % 2 ? 40 : 160, beta: 0, gamma: 0, absolute: true });
   check('compass (Android): jumping readings → calibrate message, aid greyed', (await state(page)).cal);

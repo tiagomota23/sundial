@@ -276,15 +276,16 @@ function compReading(mag,beta,gamma,acc){
   $('scracc').textContent=acc!=null&&acc>=0?'compass ±'+Math.round(acc)+'°':'';
   $('scrdiag').textContent='magnetic '+mag.toFixed(1)+'° · accuracy '+(acc==null?'n/a':(acc<0?'invalid':'±'+acc.toFixed(0)+'°'))+' · declination '+(decl>=0?'+':'')+decl.toFixed(1)+'° · true '+tr.toFixed(1)+'° (smoothed '+h.toFixed(1)+'°) · screen angle '+ang+'°'+(typeof window.orientation==='number'?' (window.orientation '+window.orientation+'°)':'')+' · screen top '+top.toFixed(1)+'° · target '+L.target+'° · diff '+(diff>=0?'+':'')+diff.toFixed(1)+'° · spread '+spread.toFixed(1)+'°';
   aid.dataset.diff=diff.toFixed(2); aid.dataset.heading=h.toFixed(2); aid.dataset.target=String(L.target);
-  if(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15)){aid.classList.remove('ok'); $('scrarrow').textContent='▭'; $('scrturn').textContent='lay the phone flat'; aid.setAttribute('aria-label','lay the phone flat'); return;}
-  var ok=Math.abs(diff)<=2; aid.classList.toggle('ok',ok&&!cal);
+  if(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15)){SCR.aligned=false; $('scrn').classList.remove('green'); aid.classList.remove('ok'); $('scrarrow').textContent='▭'; $('scrturn').textContent='lay the phone flat'; aid.setAttribute('aria-label','lay the phone flat'); return;}
+  // aligned: enter within ±2°, leave beyond ±3° (no flicker at the edge); the whole box turns green
+  var ok=Math.abs(diff)<=(SCR.aligned?3:2); SCR.aligned=ok&&!cal; aid.classList.toggle('ok',SCR.aligned); $('scrn').classList.toggle('green',SCR.aligned);
   if(ok) $('scrarrow').textContent='✓'; else $('scrarrow').innerHTML=arcArrow(diff);
   $('scrturn').textContent=ok?'aligned':Math.round(Math.abs(diff))+'°';
   aid.setAttribute('aria-label',ok?'aligned':('turn '+(diff>0?'clockwise':'anticlockwise')+' '+Math.round(Math.abs(diff))+' degrees')); aid.dataset.turn=ok?'ok':(diff>0?'cw':'ccw');
 }
-window.addEventListener('compassneedscalibration',function(e){ if(!SCR.open) return; SCR.needCal=true; $('scrcal').hidden=false; $('scraid').classList.add('cal'); try{e.preventDefault();}catch(x){} });
+window.addEventListener('compassneedscalibration',function(e){ if(!SCR.open) return; SCR.needCal=true; SCR.aligned=false; $('scrn').classList.remove('green'); $('scrcal').hidden=false; $('scraid').classList.add('cal'); try{e.preventDefault();}catch(x){} });
 function compListen(){
-  compStop(true); SCR.head=null; SCR.recent=[]; SCR.needCal=false; $('scrcal').hidden=true; SCR.listening=[];
+  compStop(true); SCR.head=null; SCR.recent=[]; SCR.needCal=false; SCR.aligned=false; $('scrn').classList.remove('green'); $('scrcal').hidden=true; SCR.listening=[];
   [['deviceorientationabsolute',true],['deviceorientation',false]].forEach(function(x){var fn=compHandler(x[1]); window.addEventListener(x[0],fn); SCR.listening.push([x[0],fn]);});
   SCR.timer=setTimeout(function(){ compStop(true); $('scraid').hidden=true; if(SCR.asked) $('scrcomp').hidden=true; },3000);
 }

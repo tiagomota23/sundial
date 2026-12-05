@@ -103,7 +103,7 @@ async function run(browser, label, ctxOpts, url) {
   await ctx.close();
 }
 
-// live-dial extras, once at desktop size: lens by day, circle toggle (kept across reloads), gray night line
+// live-dial extras, once at desktop size: reading circle by day, circle toggle (kept across reloads), gray night line
 async function liveExtras(browser, url) {
   const ctx = await browser.newContext({ viewport: { width: 1000, height: 900 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
   await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
@@ -111,20 +111,13 @@ async function liveExtras(browser, url) {
   const open = async (iso) => { const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message));
     await page.clock.setFixedTime(new Date(iso)); await page.goto(url); await page.waitForSelector('#d #dialbody path'); return page; };
   let page = await open('2026-12-05T15:34:00Z');
-  const lens = await page.evaluate(() => {
-    const v = document.getElementById('lensview'), c = document.querySelector('#lc circle'); if (!v || !c) return null;
-    const m = v.getAttribute('transform').match(/translate\(([-\d.]+) ([-\d.]+)\) scale\(([\d.]+)\) translate\(([-\d.]+) ([-\d.]+)\)/);
-    return { cx: +c.getAttribute('cx'), cy: +c.getAttribute('cy'), t: m && m.slice(1).map(Number), use: !!v.querySelector('use[href="#dialbody"]') };
-  });
-  check('lens by day: dial under the circle enlarged 2.5× about its centre', !!lens && lens.use && lens.t[2] === 2.5 &&
-    Math.abs(lens.t[0] - lens.cx) < 0.01 && Math.abs(lens.t[1] - lens.cy) < 0.01 && Math.abs(lens.t[3] + lens.cx) < 0.01 && Math.abs(lens.t[4] + lens.cy) < 0.01,
-    lens && `centre ${lens.cx}, ${lens.cy}`);
+  check('reading circle by day, no magnifier', await page.locator('#rcircle').count() === 1 && await page.locator('[transform*="scale"]').count() === 0);
   await page.click('#circ');
-  check('circle toggle off hides circle and lens', await page.locator('#lens').count() === 0 && await page.locator('#lc').count() === 0 && /Show circle/.test(await page.textContent('#circ')));
+  check('circle toggle off hides the circle', await page.locator('#rcircle').count() === 0 && await page.locator('#lc').count() === 0 && /Show circle/.test(await page.textContent('#circ')));
   await page.reload(); await page.waitForSelector('#d #dialbody path');
-  check('circle setting kept after reload', await page.locator('#lens').count() === 0 && /Show circle/.test(await page.textContent('#circ')));
+  check('circle setting kept after reload', await page.locator('#rcircle').count() === 0 && /Show circle/.test(await page.textContent('#circ')));
   await page.click('#circ');
-  check('circle toggle on brings circle and lens back', await page.locator('#lens').count() === 1 && /Hide circle/.test(await page.textContent('#circ')));
+  check('circle toggle on brings the circle back', await page.locator('#rcircle').count() === 1 && /Hide circle/.test(await page.textContent('#circ')));
   await page.close();
 
   // month order selector
@@ -138,8 +131,8 @@ async function liveExtras(browser, url) {
   await page.reload(); await page.waitForSelector('#d #dialbody path');
   mr = await monthR();
   check('month order kept after reload', await page.inputValue('#inner') === '6' && mr.Jul < mr.Aug && Math.max(...Object.values(mr)) === mr.Jun);
-  const lensC = await page.evaluate(() => { const c = document.querySelector('#lc circle'); return c && Math.hypot(+c.getAttribute('cx'), +c.getAttribute('cy')); });
-  check('reading circle sits in the current month band', lensC != null && Math.abs(lensC - mr.Dec) < 0.01, lensC && `${lensC.toFixed(2)} vs Dec ${mr.Dec.toFixed(2)}`);
+  const circR = await page.evaluate(() => { const c = document.querySelector('#lc circle'); return c && Math.hypot(+c.getAttribute('cx'), +c.getAttribute('cy')); });
+  check('reading circle sits in the current month band', circR != null && Math.abs(circR - mr.Dec) < 0.01, circR && `${circR.toFixed(2)} vs Dec ${mr.Dec.toFixed(2)}`);
   await page.selectOption('#inner', '0');
   await page.close();
 
@@ -149,7 +142,13 @@ async function liveExtras(browser, url) {
   const obs = new A.Observer(38.7223, -9.1393, 0), eq = A.Equator(A.Body.Sun, new Date(night), obs, true, true), hor = A.Horizon(new Date(night), obs, eq.ra, eq.dec);
   const want = (hor.azimuth + 180) % 360, got = nl ? (Math.atan2(nl.x, -nl.y) * 180 / Math.PI + 360) % 360 : NaN, diff = Math.abs(((got - want + 540) % 360) - 180);
   check('night: gray line opposite the sun (within 1°)', !!nl && hor.altitude < 0 && diff <= 1, nl && `line ${got.toFixed(2)}°, sun az + 180 = ${want.toFixed(2)}°`);
-  check('night: no shadow, circle or lens', await page.locator('#d line[opacity=".5"]').count() === 0 && await page.locator('#lc').count() === 0 && await page.locator('#lens').count() === 0);
+  check('night: no shadow, no day circle', await page.locator('#d line[opacity=".5"]').count() === 0 && await page.locator('#lc').count() === 0);
+  const nc = await page.evaluate(() => { const c = document.getElementById('nightcircle'), b = document.getElementById('monthband'); return c && { x: +c.getAttribute('cx'), y: +c.getAttribute('cy'), r: +c.getAttribute('r'), stroke: c.getAttribute('stroke'), band: +b.getAttribute('r') }; });
+  const ncBearing = nc ? (Math.atan2(nc.x, -nc.y) * 180 / Math.PI + 360) % 360 : NaN;
+  check('night: gray circle on the gray line at the month radius', !!nc && nc.r === 6 && nc.stroke === nl.stroke && Math.abs(Math.hypot(nc.x, nc.y) - nc.band) < 0.02 && Math.abs(ncBearing - got) < 0.05);
+  await page.click('#circ');
+  check('night: circle toggle hides the night circle', await page.locator('#nightcircle').count() === 0 && await page.locator('#nightline').count() === 1);
+  await page.click('#circ');
   check('night: no clock time shown', !/\b\d{1,2}:\d{2}\b/.test(await page.innerText('main')));
   check('live extras: no page errors', errors.length === 0, errors.join(' | '));
   await ctx.close();

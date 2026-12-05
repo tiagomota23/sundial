@@ -149,28 +149,29 @@ function draw(){
 
   var H=p.stick||400, txt;
   if(s.alt>0.5){
-    var len=H/Math.tan(s.alt*Math.PI/180), L=Math.min(len,100), RC=6, Z=2.5, lens=showCircle()&&L>=tR-RC;
+    var len=H/Math.tan(s.alt*Math.PI/180), L=Math.min(len,100), RC=6, circ=showCircle()&&L>=tR-RC;
     var xy=function(a,c){var e1=SunDial.P(s.shadow,a),e2=SunDial.P(s.shadow,c);return 'x1="'+e1[0].toFixed(2)+'" y1="'+e1[1].toFixed(2)+'" x2="'+e2[0].toFixed(2)+'" y2="'+e2[1].toFixed(2)+'"';};
     var seg=function(a,c){return '<line '+xy(a,c)+' stroke="#000" stroke-width="5" stroke-linecap="butt" opacity=".12"/><line '+xy(a,c)+' stroke="#000" stroke-width="3" stroke-linecap="butt" opacity=".5"/>';};
     var tip=function(){var t=SunDial.P(s.shadow,L);return len<=100?'<circle cx="'+t[0].toFixed(2)+'" cy="'+t[1].toFixed(2)+'" r="1.5" fill="#000" opacity=".5"/>':'';};
-    if(!lens){ extra+=seg(0,L)+tip(); }
+    if(!circ){ extra+=seg(0,L)+tip(); }
     else{
       var rc=Math.min(tR,L), c=SunDial.P(s.shadow,rc), cx=c[0].toFixed(2), cy=c[1].toFixed(2);
       if(rc-RC>0) extra+=seg(0,rc-RC);
       if(L>rc+RC){ extra+=seg(rc+RC,L)+tip(); }
-      // lens: the dial, this month's band and the shadow under the circle, enlarged Z× about its centre
-      extra+='<g id="lens"><defs><clipPath id="lc"><circle cx="'+cx+'" cy="'+cy+'" r="'+RC+'"/></clipPath></defs>';
+      // reading circle: the dial shows clearly inside it, with a light trace of the shadow
+      extra+='<g id="rcircle"><defs><clipPath id="lc"><circle cx="'+cx+'" cy="'+cy+'" r="'+RC+'"/></clipPath></defs>';
       extra+='<circle cx="'+cx+'" cy="'+cy+'" r="'+(RC+1.2)+'" fill="#000" opacity=".18"/>';
       extra+='<circle cx="'+cx+'" cy="'+cy+'" r="'+RC+'" fill="#fffdf8"/>';
-      extra+='<g clip-path="url(#lc)"><g id="lensview" data-zoom="'+Z+'" transform="translate('+cx+' '+cy+') scale('+Z+') translate('+(-c[0]).toFixed(2)+' '+(-c[1]).toFixed(2)+')"><use href="#dialbody"/><line '+xy(0,L)+' stroke="#000" stroke-width="3" opacity=".13"/>'+tip()+'</g></g>';
+      extra+='<g clip-path="url(#lc)"><use href="#dialbody"/><line '+xy(0,L)+' stroke="#000" stroke-width="3" opacity=".13"/></g>';
       extra+='<circle cx="'+cx+'" cy="'+cy+'" r="'+RC+'" fill="none" stroke="#1d1b17" stroke-width="0.9"/></g>';
     }
     extra+='<circle cx="0" cy="0" r="2.6" fill="#3a3630"/><circle cx="-0.7" cy="-0.7" r="0.9" fill="#8a8273"/>';
-    txt='Sun '+s.alt.toFixed(1)+'° high, shadow pointing '+Math.round(s.shadow)+'° from north. '+(lens?'Read the hour inside the circle on the shadow, in the middle of this month’s <b>'+ring.name+'</b> band.':'Read the hour where the shadow crosses this month’s <b>'+ring.name+'</b> band.');
+    txt='Sun '+s.alt.toFixed(1)+'° high, shadow pointing '+Math.round(s.shadow)+'° from north. '+(circ?'Read the hour inside the circle on the shadow, in the middle of this month’s <b>'+ring.name+'</b> band.':'Read the hour where the shadow crosses this month’s <b>'+ring.name+'</b> band.');
   } else {
     // night: a plain gray line where the shadow would point (opposite the sun)
     var n2=SunDial.P(s.shadow,98);
     extra+='<line id="nightline" x1="0" y1="0" x2="'+n2[0].toFixed(2)+'" y2="'+n2[1].toFixed(2)+'" stroke="#8a8273" stroke-width="0.8" stroke-linecap="round"/>';
+    if(showCircle()){ var nc=SunDial.P(s.shadow,tR); extra+='<circle id="nightcircle" cx="'+nc[0].toFixed(2)+'" cy="'+nc[1].toFixed(2)+'" r="6" fill="none" stroke="#8a8273" stroke-width="0.9"/>'; }
     txt='The sun is down. The gray line points away from the sun. This month is the darker <b>'+ring.name+'</b> band.';
   }
   $('d').innerHTML='<g id="dialbody">'+b.body+base+'</g>'+extra; $('now').innerHTML=txt;

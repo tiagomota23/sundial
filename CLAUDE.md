@@ -38,7 +38,7 @@ The page must never display the current time. The user reads it from the dial.
 
 ## PDFs only on demand
 
-Generate PDFs only when the user asks for one. Don't regenerate print sheets as part of other work, and don't commit PDFs: `print/*.pdf` is git-ignored.
+PDFs (print sheets) are generated only on demand. Never commit them or produce them unless asked. `print/` is git-ignored; `npm run print` writes the sheets there locally when wanted. For visual checks, use PNGs.
 
 ## Independent project
 

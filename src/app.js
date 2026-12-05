@@ -335,8 +335,9 @@ function compHandler(abs){
 }
 // arc arrow = "turn the PHONE this way", seen from above: it runs clockwise on screen when diff > 0
 // (the screen top's heading must grow), anticlockwise when diff < 0. It depends only on diff, never on the
-// dial's own rotation. The arc is centred over the top and GROWS as the phone nears alignment
-// (sweep = 360° − 2·|diff|, between 15° and 340°), closing into a full circle when aligned; a phone outline sits inside.
+// dial's own rotation. The arc is centred over the top and GROWS as the phone nears alignment:
+// sweep = 285° − 1.5·|diff| (≥ 15°). The head reaches ~25° past the arc's end, so the visible gap from the
+// tip back to the start stays ≥ 50° until aligned; only the aligned state closes it into a full circle.
 // phone outline drawn as the phone lies on screen: tall in portrait, wide in landscape, with a short
 // bar on the device's real top edge (screen-orientation angle 0: top, 90: left, 180: bottom, 270: right)
 function phoneIcon(c){
@@ -353,7 +354,7 @@ function fullRing(){
     phoneIcon(c)+'</svg>';
 }
 function arcArrow(diff){
-  var sw=Math.max(15,Math.min(340,360-2*Math.abs(diff))), dir=diff>0?1:-1, r=21, c=28, rad=Math.PI/180;
+  var sw=Math.max(15,285-1.5*Math.abs(diff)), dir=diff>0?1:-1, r=21, c=28, rad=Math.PI/180;
   var a0=-90-dir*sw/2, a1=-90+dir*sw/2;   // SVG angles grow clockwise on screen (y down)
   var p=function(a,rr){return [c+(rr||r)*Math.cos(a*rad), c+(rr||r)*Math.sin(a*rad)];}, s0=p(a0), s1=p(a1);
   var t=[-Math.sin(a1*rad)*dir, Math.cos(a1*rad)*dir], tip=[s1[0]+t[0]*9,s1[1]+t[1]*9], b1=p(a1,r-7), b2=p(a1,r+7);

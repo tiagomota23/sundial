@@ -255,7 +255,20 @@ async function compassAid(browser, url) {
   await reopen(page);
   await fire(page, 'deviceorientationabsolute', { alpha: (360 - (250 - decl)) % 360, beta: 0, gamma: 0, absolute: true });   // 20° off
   const small = await state(page);
-  check('compass: arc grows towards alignment (90° off → 180° arc, 20° off → 320° arc)', Math.abs(big.sweep - 180) < 0.5 && Math.abs(small.sweep - 320) < 0.5 && big.text === '↻ 90°' && small.text === '↻ 20°', `${big.sweep} / ${small.sweep}`);
+  check('compass: arc grows towards alignment (90° off → 150° arc, 20° off → 255° arc)', Math.abs(big.sweep - 150) < 0.5 && Math.abs(small.sweep - 255) < 0.5 && big.text === '↻ 90°' && small.text === '↻ 20°', `${big.sweep} / ${small.sweep}`);
+  // open gap from the arrowhead tip back to the arc's start stays ≥ 50° until aligned; sweep grows monotonically as |diff| falls
+  const gaps = [];
+  for (const dd of [30, 10, 5, 3]) {
+    await reopen(page);
+    await fire(page, 'deviceorientationabsolute', { alpha: (360 - (270 - dd - decl) + 720) % 360, beta: 0, gamma: 0, absolute: true });
+    gaps.push(await page.evaluate(dd => {
+      const line = document.getElementById('scrarcline').getAttribute('d').match(/[-\d.]+/g).map(Number), head = document.getElementById('scrarchead').getAttribute('d').match(/[-\d.]+/g).map(Number);
+      const ang = (x, y) => Math.atan2(y - 28, x - 28) * 180 / Math.PI, start = ang(line[0], line[1]), tip = ang(head[0], head[1]);
+      return { dd, gap: ((start - tip) % 360 + 360) % 360, sweep: +document.getElementById('scrarc').dataset.sweep };   // clockwise travel: gap runs on from tip to start
+    }, dd));
+  }
+  check('compass: gap from arrow tip to arc start ≥ 50° at 10°, 5° and 3° off', gaps.filter(g => g.dd <= 10).every(g => g.gap >= 50), gaps.map(g => `${g.dd}°: ${g.gap.toFixed(0)}°`).join(', '));
+  check('compass: sweep grows monotonically as the deviation falls', gaps.every((g, i) => i === 0 || g.sweep > gaps[i - 1].sweep), gaps.map(g => g.sweep).join(' < '));
   await reopen(page);
   await fire(page, 'deviceorientationabsolute', { alpha: (360 - (269 - decl)) % 360, beta: 0, gamma: 0, absolute: true });
   check('compass: within ±2° the arc closes into a full circle, aligned', (await state(page)).text === '◯ aligned');
@@ -347,7 +360,7 @@ async function followCompass(browser, url) {
   check('follow: dial turns by the deviation (+40° clockwise on screen)', Math.abs(g.rot - 40) < 0.5 && Math.abs(g.north - 130) < 0.5, `rotation ${g.rot}, N at ${g.north.toFixed(1)}° on screen`);
   check('follow: stick point stays at the left-edge midpoint', Math.abs(g.c[0]) < 0.5 && Math.abs(g.c[1] - g.H / 2) < 0.5);
   check('follow: labels stay upright', g.tilted === 0);
-  check('follow: arc arrow still guides (40° off → 280° arc, not green)', Math.abs(g.sweep - 280) < 0.5 && g.turn === 'cw' && !g.green);
+  check('follow: arc arrow still guides (40° off → 225° arc, not green)', Math.abs(g.sweep - 225) < 0.5 && g.turn === 'cw' && !g.green);
   check('box: no ✕ before the phone has been aligned', !(await page.isVisible('#scrnx')));
   check('follow: Dial option box shows Follow | Hold, Follow selected', await page.evaluate(() => document.getElementById('scrmfollow').classList.contains('on') && !document.getElementById('scrmhold').classList.contains('on')) && /exactly the north half/.test(await page.textContent('#scrfnote')));
   await page.click('#scrmhold');

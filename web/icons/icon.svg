@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
     <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#f0a35c"/><stop offset="0.55" stop-color="#d0643a"/><stop offset="1" stop-color="#a73c26"/>
+      <stop offset="0" stop-color="#8fd0f5"/><stop offset="0.55" stop-color="#4a9ee0"/><stop offset="1" stop-color="#2a6fb8"/>
     </linearGradient>
     <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
       <stop offset="0" stop-color="#fff4c9"/><stop offset="0.55" stop-color="#ffd66b"/><stop offset="1" stop-color="#ffd66b" stop-opacity="0"/>
@@ -12,7 +12,7 @@
   <circle cx="160" cy="160" r="92" fill="url(#sun)"/>
   <circle cx="160" cy="160" r="44" fill="#fff4c9"/>
   <g transform="translate(276 276)">
-    <circle r="158" fill="#7a2a1a" opacity=".25" transform="translate(6 10)"/>
+    <circle r="158" fill="#123a66" opacity=".3" transform="translate(6 10)"/>
     <circle r="158" fill="#fffdf8"/>
     <circle r="146" fill="#f3e3bb"/>
     <circle r="118" fill="#f5d3b0"/>

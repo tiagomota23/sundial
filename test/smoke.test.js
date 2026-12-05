@@ -54,6 +54,8 @@ function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
     return Math.abs(m.e) < 0.5 && Math.abs(m.f - H / 2) < 0.5 && Math.abs((m.c * -100 + m.e) - R) < 0.5; });
   check('screen dial: stick at left-edge midpoint, north to the right', sg);
   await page.click('#scrx');
+  await page.waitForFunction(() => !(history.state && history.state.scr));   // the exit steps back in history; let it land
+  await page.waitForTimeout(200);
   check('screen dial: exit', await page.isHidden('#scr'));
 
   // search

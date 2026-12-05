@@ -111,6 +111,7 @@ async function liveExtras(browser, url) {
   const open = async (iso) => { const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message));
     await page.clock.setFixedTime(new Date(iso)); await page.goto(url); await page.waitForSelector('#d #dialbody path'); return page; };
   let page = await open('2026-12-05T15:34:00Z');
+  check('day: current month band darkened', await page.locator('#monthband').count() === 1);
   check('reading circle by day, no magnifier', await page.locator('#rcircle').count() === 1 && await page.locator('[transform*="scale"]').count() === 0);
   await page.click('#circ');
   check('circle toggle off hides the circle', await page.locator('#rcircle').count() === 0 && await page.locator('#lc').count() === 0 && /Show circle/.test(await page.textContent('#circ')));
@@ -143,7 +144,8 @@ async function liveExtras(browser, url) {
   const want = (hor.azimuth + 180) % 360, got = nl ? (Math.atan2(nl.x, -nl.y) * 180 / Math.PI + 360) % 360 : NaN, diff = Math.abs(((got - want + 540) % 360) - 180);
   check('night: gray line opposite the sun (within 1°)', !!nl && hor.altitude < 0 && diff <= 1, nl && `line ${got.toFixed(2)}°, sun az + 180 = ${want.toFixed(2)}°`);
   check('night: no shadow, no day circle', await page.locator('#d line[opacity=".5"]').count() === 0 && await page.locator('#lc').count() === 0);
-  const nc = await page.evaluate(() => { const c = document.getElementById('nightcircle'), b = document.getElementById('monthband'); return c && { x: +c.getAttribute('cx'), y: +c.getAttribute('cy'), r: +c.getAttribute('r'), stroke: c.getAttribute('stroke'), band: +b.getAttribute('r') }; });
+  check('night: no darkened month band', await page.locator('#monthband').count() === 0);
+  const nc = await page.evaluate(() => { const c = document.getElementById('nightcircle'), dec = [...document.querySelectorAll('#dialbody text[font-size="2.6"]')].find(t => /^Dec/.test(t.textContent)); return c && { x: +c.getAttribute('cx'), y: +c.getAttribute('cy'), r: +c.getAttribute('r'), stroke: c.getAttribute('stroke'), band: Math.hypot(+dec.getAttribute('x'), +dec.getAttribute('y')) }; });
   const ncBearing = nc ? (Math.atan2(nc.x, -nc.y) * 180 / Math.PI + 360) % 360 : NaN;
   check('night: gray circle on the gray line at the month radius', !!nc && nc.r === 6 && nc.stroke === nl.stroke && Math.abs(Math.hypot(nc.x, nc.y) - nc.band) < 0.02 && Math.abs(ncBearing - got) < 0.05);
   await page.click('#circ');

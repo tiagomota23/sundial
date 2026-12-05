@@ -9,7 +9,7 @@ After **every** change that affects `dist/index.html`, in the same session, with
 1. `npm run build` and `npm test`. Do not publish while any test fails.
 2. Commit and push to `main`.
 3. Publish `dist/index.html` to the artifact with `publish_files` (slug above, `as: index.html`, `base_version` from `get_artifact`). Publish the whole built file. Never patch the artifact with `edit_version`, which makes it drift from the build.
-4. Check the published file: `list_files` must show the same sha256 as `sha256sum dist/index.html`.
+4. Check the published file. The artifact service serves the page wrapped in a fixed 349-byte document head and a `\n</body></html>` tail, so compare the artifact's file sha256 (`list_files`, or the hash a read of `index.html` reports) with the "served" line of `node scripts/artifact-sha.js`, not with `sha256sum dist/index.html`. Don't strip the wrapper with `edit_version`.
 5. Tell the user the new artifact version and the commit it matches.
 
 If publishing fails, say so plainly. The artifact is then out of date until it is fixed.

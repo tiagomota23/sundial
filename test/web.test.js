@@ -144,7 +144,7 @@ async function liveExtras(browser, url) {
   const want = (hor.azimuth + 180) % 360, got = nl ? (Math.atan2(nl.x, -nl.y) * 180 / Math.PI + 360) % 360 : NaN, diff = Math.abs(((got - want + 540) % 360) - 180);
   check('night: gray line opposite the sun (within 1°)', !!nl && hor.altitude < 0 && diff <= 1, nl && `line ${got.toFixed(2)}°, sun az + 180 = ${want.toFixed(2)}°`);
   check('night: no shadow, no day circle', await page.locator('#d line[opacity=".5"]').count() === 0 && await page.locator('#lc').count() === 0);
-  check('night: no darkened month band', await page.locator('#monthband').count() === 0);
+  check('night: current month band darkened', await page.locator('#monthband').count() === 1);
   const nc = await page.evaluate(() => { const c = document.getElementById('nightcircle'), dec = [...document.querySelectorAll('#dialbody text[font-size="2.6"]')].find(t => /^Dec/.test(t.textContent)); return c && { x: +c.getAttribute('cx'), y: +c.getAttribute('cy'), r: +c.getAttribute('r'), stroke: c.getAttribute('stroke'), band: Math.hypot(+dec.getAttribute('x'), +dec.getAttribute('y')) }; });
   const ncBearing = nc ? (Math.atan2(nc.x, -nc.y) * 180 / Math.PI + 360) % 360 : NaN;
   check('night: gray circle on the gray line at the month radius', !!nc && nc.r === 6 && nc.stroke === nl.stroke && Math.abs(Math.hypot(nc.x, nc.y) - nc.band) < 0.02 && Math.abs(ncBearing - got) < 0.05);

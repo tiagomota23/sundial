@@ -172,9 +172,9 @@ function draw(){
     var n2=SunDial.P(s.shadow,98);
     extra+='<line id="nightline" x1="0" y1="0" x2="'+n2[0].toFixed(2)+'" y2="'+n2[1].toFixed(2)+'" stroke="#8a8273" stroke-width="0.8" stroke-linecap="round"/>';
     if(showCircle()){ var nc=SunDial.P(s.shadow,tR); extra+='<circle id="nightcircle" cx="'+nc[0].toFixed(2)+'" cy="'+nc[1].toFixed(2)+'" r="6" fill="none" stroke="#8a8273" stroke-width="0.9"/>'; }
-    txt='The sun is down. The gray line points away from the sun; the gray circle sits in this month’s <b>'+ring.name+'</b> band.';
+    txt='The sun is down. The gray line points away from the sun; the gray circle sits in this month’s darker <b>'+ring.name+'</b> band.';
   }
-  $('d').innerHTML='<g id="dialbody">'+b.body+(s.alt>0.5?base:'')+'</g>'+extra; $('now').innerHTML=txt;
+  $('d').innerHTML='<g id="dialbody">'+b.body+base+'</g>'+extra; $('now').innerHTML=txt;
 }
 // ---- Screen dial: the phone lies flat with a long edge against a vertical stick; the opposite direction points true north
 // (south in the southern hemisphere). Only that half of the dial is drawn, filling the screen.

@@ -24,6 +24,8 @@ svg{width:100%;height:auto;display:block}
 #geomsg,#pdfmsg{font-size:13px;color:var(--soft);margin:4px 0}
 .link{all:unset;color:var(--acc);text-decoration:underline;cursor:pointer}
 .retry{margin:8px 0 4px}
+.sel{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--soft)}
+.sel select{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 10px;font:inherit;font-size:13px}
 .coordbox{display:none;gap:8px;margin:4px 0 8px}
 .coordbox input{flex:1;font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 .info,.now{background:var(--card);border-radius:12px;padding:10px 14px;font-size:13.5px;line-height:1.55;margin:8px 0}
@@ -51,12 +53,14 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
 <div class="top"><div class="kicker">Sundial · 20 cm disc, vertical stick</div>
 <div class="theme" role="group" aria-label="Page theme"><button data-t="light">☀︎ Light</button><button data-t="dark">☾ Dark</button><button data-t="auto">Auto</button></div></div>
 <h1 id="title">Sundial</h1>
-<div class="sub">Months in calendar order: 1 Jan at the rim → 31 Dec at the centre, so each hour is one continuous line. Orange = sunrise, purple = sunset, red = solar noon. This month's band is darker. The dark band is the stick's shadow now — read the hour inside its circle.</div>
+<div class="sub">Months in calendar order: <span id="ordtxt">1 Jan at the centre → 31 Dec at the rim</span>, so each hour is one continuous line. Orange = sunrise, purple = sunset, red = solar noon. This month's band is darker. The dark band is the stick's shadow now — read the hour inside its circle.</div>
 <input id="q" type="search" placeholder="Search any city (e.g. Porto, Tokyo, Paris, FR)" autocomplete="off">
 <div id="results"></div>
 <div class="bar">
   <button id="geo">📍 Use my location</button>
   <button id="circ">◯ Hide circle</button>
+  <label class="sel">Inner month <select id="inner"></select></label>
+  <label class="sel">Order <select id="dir"><option value="inc">increasing</option><option value="dec">decreasing</option></select></label>
   <button id="pdf" style="display:none">⬇ Download PDF</button>
 </div>
 <div id="pdfmsg"></div>
@@ -66,7 +70,7 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
 <div class="info" id="info"></div>
 <ul>
 <li>Set the disc level, stick vertical at the centre cross, red arrow to <b>true</b> south — or the blue dashed “compass S” line to a compass needle. Best check: at solar noon the shadow runs over the red dots.</li>
-<li>Read where the shadow crosses today's position in your month band (the 1st is outermost). Numbers are local clock time; * = summer time.</li>
+<li>Read where the shadow crosses today's position in your month band (the 1st is <span id="first">innermost</span>). Numbers are local clock time; * = summer time.</li>
 <li>On the days the clocks change, the month's numbers can be 1 h off until the next month starts.</li>
 </ul>
 </main>

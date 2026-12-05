@@ -42,7 +42,7 @@ var PDFX=(function(){
         ['Build','Glue on a rigid board, cut the 20 cm circle, drill the centre cross, fix the rod.'],
         ['Stick',stickTxt],
         ['Place','Level, in full sun. Red arrow to true south'+(p.decl!=null?'; with a compass use the blue dashed "compass S" line ('+Math.abs(p.decl).toFixed(1)+'° '+(p.decl<0?'E':'W')+' of true S)':'')+'. Best check: at solar noon the shadow runs along the red solar-noon line.'],
-        ['Read','Find today: 1 Jan at the rim, 31 Dec at the centre, the 1st of each month outermost. Read the hour line where the shadow crosses today. Numbers are local clock time.'],
+        ['Read','Find today: '+(p.order?p.order.centre+' at the centre, '+p.order.rim+' at the rim, the 1st of each month '+p.order.first:'1 Jan at the centre, 31 Dec at the rim, the 1st of each month innermost')+'. Read the hour line where the shadow crosses today. Numbers are local clock time.'],
       ];
       if(hasDst) steps.push(['Clock change','Months marked * include summer time. In the month the clocks change, readings are 1 h off for the days on the other side of the change.']);
       doc.setFontSize(8.2);

@@ -31,6 +31,23 @@ function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
   check('live shadow drawn with reading circle', await page.locator('#d clipPath#lc').count() === 1);
   check('no clock time shown on page', !/\b\d{1,2}:\d{2}\b/.test(await page.innerText('main')));
 
+  // month order: default Jan at the inner ring, increasing; the selector changes it and is remembered
+  {
+    const monthR = () => page.evaluate(() => [...document.querySelectorAll('#dialbody text[font-size="2.6"]')].filter(t => /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/.test(t.textContent)).reduce((o, t) => { o[t.textContent.slice(0, 3)] = Math.hypot(+t.getAttribute('x'), +t.getAttribute('y')); return o; }, {}));
+    let r = await monthR();
+    check('default order: Jan innermost, Feb next, Dec at the rim', r.Jan < r.Feb && r.Feb < r.Mar && r.Nov < r.Dec && /1 Jan here → 31 Dec at rim/.test(await page.textContent('#d')));
+    await page.selectOption('#inner', '6'); await page.selectOption('#dir', 'dec');
+    r = await monthR();
+    check('selector Jul / decreasing: Jul innermost, Jun next, Aug at the rim', r.Jul < r.Jun && r.Jun < r.May && r.Sep < r.Aug && Math.max(...Object.values(r)) === r.Aug && /31 Jul at the centre → 1 Aug at the rim/.test(await page.textContent('#ordtxt')));
+    await page.reload(); await page.waitForSelector('#d #dialbody path');
+    r = await monthR();
+    check('order kept after reload', await page.inputValue('#inner') === '6' && await page.inputValue('#dir') === 'dec' && r.Jul < r.Jun && r.Sep < r.Aug);
+    const band = await page.evaluate(() => { const b = document.getElementById('monthband'); return { r: +b.getAttribute('r'), w: +b.getAttribute('stroke-width') }; });
+    const want = r.Dec; // December, the current month in this test
+    check('current-month band follows the order', Math.abs(band.r - want) < 0.01, `band r ${band.r.toFixed(2)}, Dec label r ${want.toFixed(2)}`);
+    await page.selectOption('#inner', '0'); await page.selectOption('#dir', 'inc');
+  }
+
   // search
   await page.fill('#q', 'porto');
   await page.waitForSelector('#results button');

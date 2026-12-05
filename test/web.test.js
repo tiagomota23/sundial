@@ -79,8 +79,9 @@ async function run(browser, label, ctxOpts, url) {
   era5Calls = 0;
   await page.fill('#q', 'tokyo'); await page.waitForSelector('#results button'); await page.click('#results button:first-child');
   await page.waitForFunction(() => /ERA5/.test(document.getElementById('info').textContent), null, { timeout: 8000 });
+  // band circles are drawn outermost first: with the default order that is Dec … Jan
   const bands = await page.evaluate(() => [...document.querySelectorAll('#dialbody > circle')].slice(1, 13).map(c => c.getAttribute('fill')));
-  check(`${label}: ERA5 temperatures colour the bands`, era5Calls === 1 && bands[0] === '#c9d9ea' && bands[11] === '#f5d3b0', `Jan ${bands[0]}, Dec ${bands[11]}`);
+  check(`${label}: ERA5 temperatures colour the bands`, era5Calls === 1 && bands[11] === '#c9d9ea' && bands[0] === '#f5d3b0', `Jan ${bands[11]}, Dec ${bands[0]}`);
   await page.reload(); await page.waitForSelector('#d #dialbody path');
   await page.waitForFunction(() => /ERA5/.test(document.getElementById('info').textContent));
   check(`${label}: temperatures cached per place`, era5Calls === 1);
@@ -124,6 +125,22 @@ async function liveExtras(browser, url) {
   check('circle setting kept after reload', await page.locator('#lens').count() === 0 && /Show circle/.test(await page.textContent('#circ')));
   await page.click('#circ');
   check('circle toggle on brings circle and lens back', await page.locator('#lens').count() === 1 && /Hide circle/.test(await page.textContent('#circ')));
+  await page.close();
+
+  // month order selector
+  page = await open('2026-12-05T15:34:00Z');
+  const monthR = () => page.evaluate(() => [...document.querySelectorAll('#dialbody text[font-size="2.6"]')].filter(t => /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/.test(t.textContent)).reduce((o, t) => { o[t.textContent.slice(0, 3)] = Math.hypot(+t.getAttribute('x'), +t.getAttribute('y')); return o; }, {}));
+  let mr = await monthR();
+  check('default order: Jan at the inner ring, increasing', mr.Jan < mr.Feb && mr.Nov < mr.Dec && Math.min(...Object.values(mr)) === mr.Jan);
+  await page.selectOption('#inner', '6');
+  mr = await monthR();
+  check('selector Jul / increasing changes the band order', mr.Jul < mr.Aug && mr.Dec < mr.Jan && Math.max(...Object.values(mr)) === mr.Jun);
+  await page.reload(); await page.waitForSelector('#d #dialbody path');
+  mr = await monthR();
+  check('month order kept after reload', await page.inputValue('#inner') === '6' && mr.Jul < mr.Aug && Math.max(...Object.values(mr)) === mr.Jun);
+  const lensC = await page.evaluate(() => { const c = document.querySelector('#lc circle'); return c && Math.hypot(+c.getAttribute('cx'), +c.getAttribute('cy')); });
+  check('reading circle sits in the current month band', lensC != null && Math.abs(lensC - mr.Dec) < 0.01, lensC && `${lensC.toFixed(2)} vs Dec ${mr.Dec.toFixed(2)}`);
+  await page.selectOption('#inner', '0');
   await page.close();
 
   const night = '2026-12-05T22:00:00Z';

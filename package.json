@@ -10,7 +10,8 @@
     "print": "node scripts/build-print.js",
     "test:numeric": "node test/numeric.test.js",
     "test:smoke": "node test/smoke.test.js",
-    "test": "npm run build && npm run build:web && npm run test:numeric && npm run test:smoke && npm run test:web",
+    "test:order": "node test/order.test.js",
+    "test": "npm run build && npm run build:web && npm run test:numeric && npm run test:order && npm run test:smoke && npm run test:web",
     "build:web": "npm run libs && npm run cities && python3 scripts/assemble.py --web",
     "test:web": "node test/web.test.js"
   },

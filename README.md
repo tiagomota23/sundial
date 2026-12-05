@@ -10,9 +10,9 @@ It is built two ways from the same source:
 ## What it draws
 
 — Disc and units: a 20 cm disc, drawn in millimetres (radius 100). Hour lines are **shadow directions**, so they don't depend on the stick's height.
-— Months: in calendar order, 1 Jan at the rim (r = 95) → 31 Dec by the stick (r = 20). The radius changes continuously with the day of the year, so each hour line is one unbroken curve and is exact every day.
+— Months: in calendar order in 12 rings between the stick (r = 20) and the rim (r = 95). By default January is the inner ring and the months increase outward (1 Jan by the stick → 31 Dec at the rim). The page's "Inner month" and "Order" selectors pick any month for the inner ring and increasing or decreasing outward (ring k holds month inner ± k); the choice is remembered on the device and the PDF uses it. Inside each ring time runs outward in the direction of the sequence, so the radius changes continuously along the sequence and each hour line is one unbroken curve, exact every day. Where the sequence passes the year end (Dec ↔ Jan) the two days are a year apart on the calendar but one day apart in the sky, so the curve stays continuous.
 — Hours: curves are in standard time. Labels show legal clock time for each month, and summer-time months are marked `*`. Whole hours are solid, half hours dashed.
-— Colours: orange = sunrise shadow, purple = sunset shadow, red line + dots = solar noon. The red arrow points to true south. The blue dashed line is compass south (WMM-2025, via `geomagnetism`).
+— Colours: orange = sunrise shadow, purple = sunset shadow, red line + dots = solar noon. The "sunrise", "sunset" and "solar noon" labels go to the free spot beside their line nearest a preferred day; hour labels are kept inside the disc and dropped where the sunrise or sunset line runs through them. The red arrow points to true south. The blue dashed line is compass south (WMM-2025, via `geomagnetism`).
 — Stick height: `ceil(100·tan(90−|lat|+23.44))/10 cm + 1 cm` (38 cm in Lisbon), so the shadow always passes the rim. Where the sun can reach ≥ 85°, the page says so instead.
 — Band colours: average monthly temperature in 6 fixed bins (<11, 11–14, 14–17, 17–20, 20–23, ≥23 °C). Lisboa uses IPMA 1991–2020 normals. Castelo de Bode (39.545, −8.320) uses approximate Tomar averages. For any other place, the web app uses ERA5 reanalysis 1991–2020 monthly means from Open-Meteo (free, no key), and the Claude artifact asks Claude for an estimate through the `sample` capability, labelled "Claude estimate — approximate". Both are cached per place.
 — Page: city search (exact matches, then prefix, then substring, ranked by population; `name, country` filters); a "Use my location" pop-up with the paste-coordinates box shown at once and a 5 s fallback; a live, semi-transparent shadow with the current month's band shaded darker; a reading circle on the shadow that works as a 2.5× magnifying lens (dial, month band and shadow), with a Hide/Show circle button remembered on the device; after sunset, a plain gray line pointing away from the sun instead of the shadow; a light/dark/auto theme for the page only (the dial never changes); Download PDF (a normal browser download in the web app, the `downloads` capability inside Claude).
@@ -65,10 +65,10 @@ This runs both builds and all three tests. The Playwright tests need Chromium. T
 ## Print
 
 ```bash
-npm run print -- --year 2027
+npm run print -- --year 2027 --inner Jan --dir inc
 ```
 
-This needs `rsvg-convert` (`apt-get install librsvg2-bin` / `brew install librsvg`). It writes `print/sundial-lisboa-<year>.pdf` and `print/sundial-castelo-de-bode-<year>.pdf`, plus their SVGs. Without `--year` it uses the current year. The dial depends on the year (summer-time dates, leap years). PDFs are made on demand only: they are not kept in the repository (`print/*.pdf` is git-ignored), so run the command when you need a sheet.
+This needs `rsvg-convert` (`apt-get install librsvg2-bin` / `brew install librsvg`). It writes `print/sundial-lisboa-<year>.pdf` and `print/sundial-castelo-de-bode-<year>.pdf`, plus their SVGs. Without `--year` it uses the current year. `--inner` (Jan…Dec or 1–12) and `--dir inc|dec` set the month order (default Jan, increasing); `--no-pdf` writes only the SVGs. The dial depends on the year (summer-time dates, leap years). PDFs are made on demand only: they are not kept in the repository (`print/*.pdf` is git-ignored), so run the command when you need a sheet.
 
 When printing:
 
@@ -87,3 +87,5 @@ When printing:
 — The sun model is a compact formula, not a full ephemeris. Sun position errors are ≤ 0.22° against astronomy-engine. Shadow *direction* errors grow when the sun is nearly overhead (up to about 6° in the tropics at noon around the equinoxes). That only happens where the page already says the sun can pass (nearly) overhead.
 — Magnetic declination comes from WMM-2025, which is valid until Nov 2029.
 — The year is fixed when the page loads (the current year). The print script takes `--year`.
+— With an inner month other than January, the dial still uses one calendar year: the months after the year end in the sequence are drawn with that same year's dates (summer-time dates and leap day included).
+— Far north or south (midnight sun), hour labels can overlap the month column.

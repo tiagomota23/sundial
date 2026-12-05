@@ -40,9 +40,9 @@ dlP.then(function(dl){ if(dl) $('pdf').style.display=''; });
 $('pdf').onclick=function(){
   var p=cur, btn=this, msg=$('pdfmsg'); if(!p) return;
   btn.disabled=true; msg.textContent='Building the PDF…';
-  var k=placeKey(p); if(!cache[k]) cache[k]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick});
-  p.ccName=p.cc?regionName(p.cc):'';
-  Promise.all([dlP,PDFX.make(p,cache[k].body)]).then(function(r){
+  var body=dialFor(p).body;
+  p.ccName=p.cc?regionName(p.cc):''; p.order=SunDial.orderText(YEAR,ORD);
+  Promise.all([dlP,PDFX.make(p,body)]).then(function(r){
     if(!r[0]) throw {message:'downloads are not available in this view'};
     msg.textContent=IN_CLAUDE?'Confirm the download…':'Saving…';
     return r[0].save({filename:'sundial-'+(p.name.normalize('NFD').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase()||'place')+'.pdf',data:r[1]});
@@ -54,7 +54,24 @@ function showCircle(){try{return localStorage.getItem('sundial-circle')!=='off';
 function circleBtn(){$('circ').textContent=showCircle()?'◯ Hide circle':'◯ Show circle';}
 $('circ').onclick=function(){try{localStorage.setItem('sundial-circle',showCircle()?'off':'on');}catch(e){} circleBtn(); if(cur) draw();};
 circleBtn();
-function placeKey(p){return p.name+'|'+p.lat.toFixed(3)+'|'+p.lng.toFixed(3);}
+// month order: inner month (0–11) and direction (+1 increasing outward, −1 decreasing); default Jan, increasing
+var ORD={inner:0,dir:1};
+try{var oi=parseInt(localStorage.getItem('sundial-inner'),10); if(oi>=0&&oi<12) ORD.inner=oi; if(localStorage.getItem('sundial-dir')==='dec') ORD.dir=-1;}catch(e){}
+function orderUI(){
+  $('inner').value=String(ORD.inner); $('dir').value=ORD.dir>0?'inc':'dec';
+  var t=SunDial.orderText(YEAR,ORD);
+  $('ordtxt').textContent=t.centre+' at the centre → '+t.rim+' at the rim';
+  $('first').textContent=t.first;
+}
+function setOrder(){
+  ORD={inner:+$('inner').value, dir:$('dir').value==='dec'?-1:1};
+  try{localStorage.setItem('sundial-inner',String(ORD.inner)); localStorage.setItem('sundial-dir',ORD.dir>0?'inc':'dec');}catch(e){}
+  orderUI(); if(cur) draw();
+}
+$('inner').innerHTML=SunDial.MONTHS.map(function(n,i){return '<option value="'+i+'">'+n+'</option>';}).join('');
+$('inner').onchange=setOrder; $('dir').onchange=setOrder; orderUI();
+function dialFor(p){var k=placeKey(p); if(!cache[k]) cache[k]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick,inner:ORD.inner,dir:ORD.dir}); return cache[k];}
+function placeKey(p){return p.name+'|'+p.lat.toFixed(3)+'|'+p.lng.toFixed(3)+'|'+ORD.inner+'|'+ORD.dir;}
 function setPlace(p,save){
   if(!p.tz){try{p.tz=tzlookup(p.lat,p.lng);}catch(e){p.tz='UTC';}}
   var pre=PRESETS.filter(function(x){return Math.abs(x.lat-p.lat)<0.02&&Math.abs(x.lng-p.lng)<0.02;})[0];
@@ -70,7 +87,7 @@ function setPlace(p,save){
 var samplerP=null;
 function sampler(){ if(!samplerP){ samplerP=(window.claude&&window.claude.use)?window.claude.use('sample').catch(function(){return null;}):Promise.resolve(null);} return samplerP; }
 function tKey(p){return (IN_CLAUDE?'sundial-temps:':'sundial-temps-era5:')+p.lat.toFixed(2)+','+p.lng.toFixed(2);}
-function applyTemps(p,t,src){ p.temps=t; p.tsrc=src; p.tstate='ok'; delete cache[placeKey(p)]; if(cur===p){info();draw();} }
+function applyTemps(p,t,src){ p.temps=t; p.tsrc=src; p.tstate='ok'; Object.keys(cache).forEach(function(k){if(k.indexOf(p.name+'|'+p.lat.toFixed(3)+'|'+p.lng.toFixed(3)+'|')===0) delete cache[k];}); if(cur===p){info();draw();} }
 function claudeTemps(p){
   return sampler().then(function(s){
     if(!s) throw {message:'not available in this view'};
@@ -122,14 +139,12 @@ function info(){
 }
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function draw(){
-  var p=cur, k=placeKey(p);
-  if(!cache[k]) cache[k]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick});
-  var b=cache[k], now=new Date(), s=SunDial.sunPos(now,p.lat,p.lng);
+  var p=cur, b=dialFor(p), now=new Date(), s=SunDial.sunPos(now,p.lat,p.lng);
   var fT=new Intl.DateTimeFormat('en-GB',{timeZone:p.tz,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   var m=+new Intl.DateTimeFormat('en-GB',{timeZone:p.tz,month:'numeric'}).format(now)-1;
-  var ring=b.rings[m], tR=(ring.r0+ring.r1)/2, extra='';
+  var ring=b.rings[m], tR=(ring.ri+ring.ro)/2, extra='';
   // current month: thicker hour lines + outline of the band
-  var base='<circle cx="0" cy="0" r="'+((ring.r0+ring.r1)/2).toFixed(2)+'" fill="none" stroke="#1d1b17" stroke-width="'+(ring.r1-ring.r0).toFixed(2)+'" opacity=".2"/>';
+  var base='<circle id="monthband" data-m="'+m+'" cx="0" cy="0" r="'+tR.toFixed(2)+'" fill="none" stroke="#1d1b17" stroke-width="'+(ring.ro-ring.ri).toFixed(2)+'" opacity=".2"/>';
 
 
   var H=p.stick||400, txt;

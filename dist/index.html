@@ -24,6 +24,8 @@ svg{width:100%;height:auto;display:block}
 #geomsg,#pdfmsg{font-size:13px;color:var(--soft);margin:4px 0}
 .link{all:unset;color:var(--acc);text-decoration:underline;cursor:pointer}
 .retry{margin:8px 0 4px}
+.sel{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--soft)}
+.sel select{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 10px;font:inherit;font-size:13px}
 .coordbox{display:none;gap:8px;margin:4px 0 8px}
 .coordbox input{flex:1;font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 .info,.now{background:var(--card);border-radius:12px;padding:10px 14px;font-size:13.5px;line-height:1.55;margin:8px 0}
@@ -51,12 +53,14 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
 <div class="top"><div class="kicker">Sundial · 20 cm disc, vertical stick</div>
 <div class="theme" role="group" aria-label="Page theme"><button data-t="light">☀︎ Light</button><button data-t="dark">☾ Dark</button><button data-t="auto">Auto</button></div></div>
 <h1 id="title">Sundial</h1>
-<div class="sub">Months in calendar order: 1 Jan at the rim → 31 Dec at the centre, so each hour is one continuous line. Orange = sunrise, purple = sunset, red = solar noon. This month's band is darker. The dark band is the stick's shadow now — read the hour inside its circle.</div>
+<div class="sub">Months in calendar order: <span id="ordtxt">1 Jan at the centre → 31 Dec at the rim</span>, so each hour is one continuous line. Orange = sunrise, purple = sunset, red = solar noon. This month's band is darker. The dark band is the stick's shadow now — read the hour inside its circle.</div>
 <input id="q" type="search" placeholder="Search any city (e.g. Porto, Tokyo, Paris, FR)" autocomplete="off">
 <div id="results"></div>
 <div class="bar">
   <button id="geo">📍 Use my location</button>
   <button id="circ">◯ Hide circle</button>
+  <label class="sel">Inner month <select id="inner"></select></label>
+  <label class="sel">Order <select id="dir"><option value="inc">increasing</option><option value="dec">decreasing</option></select></label>
   <button id="pdf" style="display:none">⬇ Download PDF</button>
 </div>
 <div id="pdfmsg"></div>
@@ -66,7 +70,7 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
 <div class="info" id="info"></div>
 <ul>
 <li>Set the disc level, stick vertical at the centre cross, red arrow to <b>true</b> south — or the blue dashed “compass S” line to a compass needle. Best check: at solar noon the shadow runs over the red dots.</li>
-<li>Read where the shadow crosses today's position in your month band (the 1st is outermost). Numbers are local clock time; * = summer time.</li>
+<li>Read where the shadow crosses today's position in your month band (the 1st is <span id="first">innermost</span>). Numbers are local clock time; * = summer time.</li>
 <li>On the days the clocks change, the month's numbers can be 1 h off until the next month starts.</li>
 </ul>
 </main>
@@ -119,17 +123,35 @@ var SunDial = (function(){
   function tbin(t){for(var i=0;i<TBINS.length;i++) if(t<TBINS[i]) return i; return TBINS.length;}
   function tcolor(t){return PAINT[tbin(t)];}
   function yearLen(y){return (Date.UTC(y+1,0,1)-Date.UTC(y,0,1))/dayMs;}
-  function dayR(y,doy){return R_OUT-(doy/yearLen(y))*(R_OUT-R_IN);}
   function doyOf(y,m,d){return (Date.UTC(y,m,d)-Date.UTC(y,0,1))/dayMs;}
+  // Month order: ring k from the stick holds month (inner + dir*k) mod 12; inside each ring time runs outward
+  // in the direction of the sequence, so every hour curve is one line from the stick to the rim.
+  // u = days from the stick end of the sequence (0..N); radius grows linearly with u.
+  function order(o){o=o||{};var i=+o.inner; return {inner:(i>=0&&i<12)?Math.floor(i):0, dir:o.dir<0?-1:1};}
+  function Seq(y,o){
+    o=order(o); var N=yearLen(y), start=doyOf(y,o.inner,1), end=doyOf(y,o.inner+1,1);
+    return {N:N, inner:o.inner, dir:o.dir,
+      rAt:function(u){return R_IN+u/N*(R_OUT-R_IN);},
+      doyAt:function(u){var d=o.dir>0?start+u:end-u; if(d>N) d-=N; if(d<0) d+=N; return d;},
+      uOf:function(doy){var u=o.dir>0?doy-start:end-doy; if(u<0) u+=N; if(u>N) u-=N; return u;}};
+  }
+  // Plain wording of the order, e.g. {centre:'1 Jan', rim:'31 Dec', first:'innermost'}
+  function orderText(y,o){
+    o=order(o); var last=function(m){return new Date(Date.UTC(y,m+1,0)).getUTCDate();}, before=(o.inner+11)%12, after=(o.inner+1)%12;
+    return o.dir>0?{centre:'1 '+MONTHS[o.inner], rim:last(before)+' '+MONTHS[before], first:'innermost'}
+                  :{centre:last(o.inner)+' '+MONTHS[o.inner], rim:'1 '+MONTHS[after], first:'outermost'};
+  }
   function stdOffset(year,tz){return Math.min(offsetMin(Date.UTC(year,0,15,12),tz),offsetMin(Date.UTC(year,6,15,12),tz));}
   // Stick height (mm) so the shadow always passes the 100 mm rim; null if the sun can be (almost) overhead
   function stickFor(lat){var maxAlt=Math.min(90,90-Math.abs(lat)+23.44); if(maxAlt>=85) return null; return Math.ceil(100*Math.tan(maxAlt*rad)/10)*10+10;}
-  function rings(lat,lng,year,tz){
-    var std=stdOffset(year,tz);
+  // One entry per month (index = month). r1 = radius of the 1st, r0 = radius of the month's end, ri/ro = inner/outer edge.
+  function rings(lat,lng,year,tz,ord){
+    var std=stdOffset(year,tz), q=Seq(year,ord), edge=[], cum=0;
+    for(var k=0;k<12;k++){var m=((q.inner+q.dir*k)%12+12)%12, len=doyOf(year,m+1,1)-doyOf(year,m,1); edge[m]={k:k,ri:q.rAt(cum),ro:q.rAt(cum+len)}; cum+=len;}
     return MONTHS.map(function(name,m){
-      var noon=clockToDate(year,m,15,12,tz);
-      return {m:m,name:name,utcOff:offsetMin(noon.valueOf(),tz),dst:offsetMin(noon.valueOf(),tz)>std,dec:sunPos(noon,lat,lng).dec,
-        r1:dayR(year,doyOf(year,m,1)),r0:dayR(year,doyOf(year,m+1,1))};
+      var noon=clockToDate(year,m,15,12,tz), e=edge[m];
+      return {m:m,name:name,k:e.k,utcOff:offsetMin(noon.valueOf(),tz),dst:offsetMin(noon.valueOf(),tz)>std,dec:sunPos(noon,lat,lng).dec,
+        ri:e.ri,ro:e.ro,r1:q.dir>0?e.ri:e.ro,r0:q.dir>0?e.ro:e.ri};
     });
   }
   function P(bearing,r){var a=bearing*rad;return [r*Math.sin(a),-r*Math.cos(a)];}
@@ -137,63 +159,78 @@ var SunDial = (function(){
   function xml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;');}
   function svg(opts){
     var lat=opts.lat,lng=opts.lng,year=opts.year,tz=opts.tz,place=opts.place||'',temps=opts.temps;
-    var R=rings(lat,lng,year,tz), out=[], ink='#1d1b17', accent='#b5452b', N=yearLen(year), std=stdOffset(year,tz);
+    var ord=order(opts), q=Seq(year,ord), R=rings(lat,lng,year,tz,ord), out=[], ink='#1d1b17', accent='#b5452b', N=yearLen(year), std=stdOffset(year,tz);
+    function rOf(doy){return q.rAt(q.uOf(doy));}
     var north=lat>=0, side=north?157:23;     // label column on the side shadows avoid most
     out.push('<circle cx="0" cy="0" r="100" fill="#fffdf8" stroke="'+ink+'" stroke-width="0.4"/>');
-    R.forEach(function(r){ r.temp=temps?temps[r.m]:null; r.col=temps?tcolor(temps[r.m]):NEUTRAL[r.m%2];
-      out.push('<circle cx="0" cy="0" r="'+f(r.r1)+'" fill="'+r.col+'" stroke="#8a8273" stroke-width="0.15"/>'); });
+    R.forEach(function(r){ r.temp=temps?temps[r.m]:null; r.col=temps?tcolor(temps[r.m]):NEUTRAL[r.k%2]; });
+    R.slice().sort(function(a,b){return b.ro-a.ro;}).forEach(function(r){
+      out.push('<circle cx="0" cy="0" r="'+f(r.ro)+'" fill="'+r.col+'" stroke="#8a8273" stroke-width="0.15"/>'); });
     out.push('<circle cx="0" cy="0" r="'+R_IN+'" fill="#fffdf8" stroke="#8a8273" stroke-width="0.25"/>');
+    // free-space bookkeeping for label placement: curve points and boxes already taken
+    var pts=[], boxes=[];
+    function bx(x0,y0,x1,y1){return {x0:Math.min(x0,x1),y0:Math.min(y0,y1),x1:Math.max(x0,x1),y1:Math.max(y0,y1)};}
+    function textBox(x,y,txt,fs,anchor,bold){var w=String(txt).length*fs*(bold?0.6:0.56)+0.6, h=fs*0.8+0.6, x0=anchor==='end'?x-w:anchor==='start'?x:x-w/2; return bx(x0-0.3,y-h/2,x0+w-0.3,y+h/2);}
+    function inDisc(b){var far=Math.max(Math.hypot(b.x0,b.y0),Math.hypot(b.x1,b.y0),Math.hypot(b.x0,b.y1),Math.hypot(b.x1,b.y1));
+      var nx=Math.max(b.x0,Math.min(0,b.x1)), ny=Math.max(b.y0,Math.min(0,b.y1)); return far<=R_OUT-0.4&&Math.hypot(nx,ny)>=R_IN+0.4;}
+    function hits(b,list){for(var i=0;i<list.length;i++){var o=list[i]; if(b.x0<o.x1&&b.x1>o.x0&&b.y0<o.y1&&b.y1>o.y0) return true;} return false;}
+    function onCurve(b,P2){for(var i=0;i<P2.length;i++){var x=P2[i][0],y=P2[i][1]; if(x>b.x0&&x<b.x1&&y>b.y0&&y<b.y1) return true;} return false;}
     // hour curves at whole/half hours of standard time
     for(var H=0;H<24;H+=0.5){
       var d='', pen=false;
-      for(var t=0;t<=N;t+=1){
-        var inst=new Date(Date.UTC(year,0,1)+t*dayMs+(H-std/60)*3600e3);
+      for(var u=0;u<=N;u+=1){
+        var inst=new Date(Date.UTC(year,0,1)+q.doyAt(u)*dayMs+(H-std/60)*3600e3);
         var s=sunPos(inst,lat,lng);
         if(s.alt<1){pen=false;continue;}
-        var p=P(s.shadow,dayR(year,t));
+        var p=P(s.shadow,q.rAt(u)); if(H%1===0) pts.push(p);
         d+=(pen?'L':'M')+f(p[0])+' '+f(p[1]); pen=true;
       }
       if(d) out.push('<path d="'+d+'" fill="none" stroke="'+ink+'" stroke-width="'+(H%1===0?0.32:0.14)+'"'+(H%1===0?'':' stroke-dasharray="1 0.8" opacity=".7"')+' stroke-linejoin="round"/>');
     }
     // sunrise, sunset and solar-noon lines (shadow direction at those moments, every day)
-    var srD='',ssD='',nD='',pen1=false,pen2=false,prevNb=null,srLab=null,ssLab=null,nLab=null, h0=-0.833*rad, phi=lat*rad;
-    for(var t=0;t<=N;t+=1){
-      var dd=sunPos(new Date(Date.UTC(year,0,1,12)+t*dayMs-lng/15*3600e3),lat,lng).dec*rad, r=dayR(year,t+0.5);
+    var srD='',ssD='',nD='',pen1=false,prevNb=null, srL=[], ssL=[], nL=[], edgePts=[], h0=-0.833*rad, phi=lat*rad;
+    for(var u=0;u<=N;u+=1){
+      var t=q.doyAt(u), dd=sunPos(new Date(Date.UTC(year,0,1,12)+t*dayMs-lng/15*3600e3),lat,lng).dec*rad, r=q.rAt(Math.max(0,Math.min(N,u+0.5*q.dir)));
       var c=(Math.sin(dd)-Math.sin(phi)*Math.sin(h0))/(Math.cos(phi)*Math.cos(h0));
       if(c>=-1&&c<=1){
         var A=Math.acos(c)/rad, p1=P(A+180,r), p2=P(180-A,r);
         srD+=(pen1?'L':'M')+f(p1[0])+' '+f(p1[1]); ssD+=(pen1?'L':'M')+f(p2[0])+' '+f(p2[1]); pen1=true;
-        if(t===80){srLab=P(A+180,r+3.2); ssLab=P(180-A,r+3.2);}
+        srL.push({u:u,p:p1}); ssL.push({u:u,p:p2}); edgePts.push(p1,p2);
       } else pen1=false;
       var nb=dd<phi?0:180, pn=P(nb,r);
-      nD+=((prevNb===nb)?'L':'M')+f(pn[0])+' '+f(pn[1]); prevNb=nb;
-      if(t===20) nLab=P(nb,r);
+      nD+=((prevNb===nb)?'L':'M')+f(pn[0])+' '+f(pn[1]); prevNb=nb; nL.push({u:u,p:pn}); edgePts.push(pn);
     }
     out.push('<path d="'+srD+'" fill="none" stroke="#d9822b" stroke-width="0.7" stroke-linejoin="round"/>');
     out.push('<path d="'+ssD+'" fill="none" stroke="#7d55a8" stroke-width="0.7" stroke-linejoin="round"/>');
     out.push('<path d="'+nD+'" fill="none" stroke="'+accent+'" stroke-width="0.55"/>');
-    function lab(p,txt,col,anchor){ if(p) out.push('<text x="'+f(p[0])+'" y="'+f(p[1])+'" font-size="2.4" font-weight="bold" text-anchor="'+anchor+'" dominant-baseline="central" fill="'+col+'" stroke="#fffdf8" stroke-width="0.8" paint-order="stroke" font-family="Helvetica,Arial,sans-serif">'+txt+'</text>'); }
-    lab(srLab,'sunrise','#d9822b',srLab&&srLab[0]<0?'end':'start'); lab(ssLab,'sunset','#7d55a8',ssLab&&ssLab[0]<0?'end':'start');
-    if(nLab) lab([nLab[0]-2,nLab[1]],'solar noon',accent,'end');
-    // labels: legal clock time at mid-month (aligned with the standard-time curves)
+    // fixed marks: south arrow, its S, and the month/temperature column
+    boxes.push(bx(-1.2,R_IN,1.2,88),bx(-3.6,86,3.6,96),bx(5,88.5,9.5,93.5));
+    var monthLabs=R.map(function(r){var c=P(side,(r.ri+r.ro)/2), txt=r.name+(r.dst?'*':'')+(r.temp!=null?' '+Math.round(r.temp)+'°':''); boxes.push(textBox(c[0],c[1],txt,2.6,'middle',true)); return {c:c,txt:txt,r:r};});
+    R.forEach(function(r){var c=P(r.dec<lat?0:180,(r.ri+r.ro)/2); boxes.push(bx(c[0]-1.4,c[1]-1.4,c[0]+1.4,c[1]+1.4));});
+    // labels: legal clock time at mid-month (aligned with the standard-time curves). A label is kept inside the
+    // band edge of the disc and dropped when the sunrise or sunset line runs through it.
+    var hourLabs=[];
     R.forEach(function(r){
       var tm=doyOf(year,r.m,15), shift=(r.utcOff-std)/60;
       for(var H=0;H<24;H++){
         var inst=new Date(Date.UTC(year,r.m,15)+(H-std/60)*3600e3), s=sunPos(inst,lat,lng);
         if(s.alt<1) continue;
-        var hl=((H+shift)%24+24)%24, lab=(hl%1===0)?String(hl):(Math.floor(hl)+':'+String(Math.round((hl%1)*60)).padStart(2,'0'));
-        var c=P(s.shadow,dayR(year,tm+0.5));
-        out.push('<text x="'+f(c[0])+'" y="'+f(c[1])+'" font-size="2.3" text-anchor="middle" dominant-baseline="central" fill="'+ink+'" stroke="'+r.col+'" stroke-width="0.9" paint-order="stroke" font-family="Helvetica,Arial,sans-serif">'+lab+'</text>');
+        var hl=((H+shift)%24+24)%24, txt=(hl%1===0)?String(hl):(Math.floor(hl)+':'+String(Math.round((hl%1)*60)).padStart(2,'0'));
+        var rr=rOf(tm+0.5), c=P(s.shadow,rr), b=textBox(c[0],c[1],txt,2.3,'middle');
+        for(var it=0;it<8&&!inDisc(b);it++){ rr+=(rr>(R_IN+R_OUT)/2?-0.3:0.3); c=P(s.shadow,rr); b=textBox(c[0],c[1],txt,2.3,'middle'); }
+        var core=textBox(c[0],c[1],txt,1.6,'middle');
+        if(onCurve(core,edgePts.filter(function(e){return Math.abs(e[0]-c[0])<4&&Math.abs(e[1]-c[1])<4;}))) continue;
+        hourLabs.push({c:c,txt:txt,col:r.col}); boxes.push(b);
       }
     });
+    hourLabs.forEach(function(L){out.push('<text x="'+f(L.c[0])+'" y="'+f(L.c[1])+'" font-size="2.3" text-anchor="middle" dominant-baseline="central" fill="'+ink+'" stroke="'+L.col+'" stroke-width="0.9" paint-order="stroke" font-family="Helvetica,Arial,sans-serif">'+L.txt+'</text>');});
     // solar-noon dots: shadow points away from the sun at local noon
     R.forEach(function(r){
-      var c=P(r.dec<lat?0:180,(r.r0+r.r1)/2);
+      var c=P(r.dec<lat?0:180,(r.ri+r.ro)/2);
       out.push('<circle cx="'+f(c[0])+'" cy="'+f(c[1])+'" r="1.05" fill="'+accent+'" stroke="#fffdf8" stroke-width="0.3"/>');
     });
-    R.forEach(function(r){
-      var c=P(side,(r.r0+r.r1)/2);
-      out.push('<text x="'+f(c[0])+'" y="'+f(c[1])+'" font-size="2.6" font-weight="bold" text-anchor="middle" dominant-baseline="central" fill="'+accent+'" stroke="'+r.col+'" stroke-width="0.8" paint-order="stroke" font-family="Helvetica,Arial,sans-serif">'+r.name+(r.dst?'*':'')+(r.temp!=null?' '+Math.round(r.temp)+'°':'')+'</text>');
+    monthLabs.forEach(function(L){
+      out.push('<text x="'+f(L.c[0])+'" y="'+f(L.c[1])+'" font-size="2.6" font-weight="bold" text-anchor="middle" dominant-baseline="central" fill="'+accent+'" stroke="'+L.r.col+'" stroke-width="0.8" paint-order="stroke" font-family="Helvetica,Arial,sans-serif">'+L.txt+'</text>');
     });
     // true-south arrow
     out.push('<line x1="0" y1="'+(R_IN+2)+'" x2="0" y2="88" stroke="'+accent+'" stroke-width="0.9"/>');
@@ -203,24 +240,45 @@ var SunDial = (function(){
     // compass (magnetic) south = true south + declination (negative = west)
     if(opts.decl!=null){
       var mb=180+opts.decl, m1=P(mb,R_IN+2), m2=P(mb,99), ml=P(mb,91), sideX=opts.decl<0?-1:1;
-      // label inside the January band beside the compass line; between line and arrow when the line is far out, so it never reaches the rim, the arrow or the month labels
+      // label in the outermost band beside the compass line; between line and arrow when the line is far out, so it never reaches the rim, the arrow or the month labels
       var mx=ml[0], la=(mx<=-21||(mx>8&&mx<21))?'start':'end', lx=Math.abs(mx)<=8?Math.min(mx,0)-5.5:(la==='start'?mx+3:mx-3);
       out.push('<line x1="'+f(m1[0])+'" y1="'+f(m1[1])+'" x2="'+f(m2[0])+'" y2="'+f(m2[1])+'" stroke="#2f5d8a" stroke-width="0.35" stroke-dasharray="2 1"/>');
       out.push('<text x="'+f(lx)+'" y="'+f(ml[1]-1.2)+'" font-size="2.3" font-weight="bold" text-anchor="'+la+'" fill="#2f5d8a" stroke="#fffdf8" stroke-width="0.8" paint-order="stroke" font-family="Helvetica,Arial,sans-serif">compass S</text>');
       out.push('<text x="'+f(lx)+'" y="'+f(ml[1]+1.6)+'" font-size="1.9" text-anchor="'+la+'" fill="#2f5d8a" stroke="#fffdf8" stroke-width="0.7" paint-order="stroke" font-family="Helvetica,Arial,sans-serif">'+Math.abs(opts.decl).toFixed(1)+'° '+(opts.decl<0?'E':'W')+' of true S</text>');
+      boxes.push(textBox(lx,ml[1]-1.2,'compass S',2.3,la,true),textBox(lx,ml[1]+1.6,'0.0° E of true S',1.9,la));
     }
+    // sunrise / sunset / solar-noon labels: the free spot next to their line nearest the preferred day
+    function placeLab(list,uWant,txt,col,sides){
+      var cand=list.filter(function(e,i){return i%2===0;}).sort(function(a,b){return Math.abs(a.u-uWant)-Math.abs(b.u-uWant);});
+      var allPts=pts.concat(edgePts);
+      for(var i=0;i<cand.length;i++){
+        var x=cand[i].p[0], y=cand[i].p[1], out1=x<0?-1:1;
+        var opts2=[[x+out1*1.4,y,out1<0?'end':'start'],[x-out1*1.4,y,out1<0?'start':'end']];
+        if(sides!=='lr') opts2.push([x,y-2.4,'middle'],[x,y+2.4,'middle']);
+        for(var j=0;j<opts2.length;j++){
+          var o=opts2[j], b=textBox(o[0],o[1],txt,2.4,o[2],true);
+          if(inDisc(b)&&!hits(b,boxes)&&!onCurve(b,allPts)){boxes.push(b); return o;}
+        }
+      }
+      return null;
+    }
+    function lab(o,txt,col){ if(o) out.push('<text x="'+f(o[0])+'" y="'+f(o[1])+'" font-size="2.4" font-weight="bold" text-anchor="'+o[2]+'" dominant-baseline="central" fill="'+col+'" stroke="#fffdf8" stroke-width="0.8" paint-order="stroke" font-family="Helvetica,Arial,sans-serif">'+txt+'</text>'); }
+    lab(placeLab(nL,N-20,'solar noon',accent,'lr'),'solar noon',accent);
+    lab(placeLab(srL,N-80,'sunrise','#d9822b'),'sunrise','#d9822b');
+    lab(placeLab(ssL,N-80,'sunset','#7d55a8'),'sunset','#7d55a8');
     var stick=opts.stick;
     out.push('<circle cx="0" cy="0" r="2.5" fill="none" stroke="'+ink+'" stroke-width="0.3"/>');
     out.push('<path d="M-5 0H-3M3 0H5M0 -5V-3M0 3V5" stroke="'+ink+'" stroke-width="0.3"/>');
     out.push('<text x="0" y="-11" font-size="2.6" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">'+xml(place)+'</text>');
     out.push('<text x="0" y="-7.5" font-size="2.1" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">'+(stick?'stick '+(stick/10)+' cm, vertical':'vertical stick')+'</text>');
     if(R.some(function(r){return r.dst;})) out.push('<text x="0" y="10" font-size="2.1" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">* summer time</text>');
-    out.push('<text x="0" y="13.2" font-size="2.1" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">1 Jan at rim → 31 Dec here</text>');
+    var ot=orderText(year,ord);
+    out.push('<text x="0" y="13.2" font-size="2.1" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">'+ot.centre+' here → '+ot.rim+' at rim</text>');
     return {body:out.join('\n'), rings:R};
   }
   // Whole-hour line segments for one month only (used to highlight the current month)
   function monthHours(opts,m){
-    var lat=opts.lat,lng=opts.lng,year=opts.year,tz=opts.tz, std=stdOffset(year,tz), out=[];
+    var lat=opts.lat,lng=opts.lng,year=opts.year,tz=opts.tz, std=stdOffset(year,tz), out=[], ring=rings(lat,lng,year,tz,opts)[m];
     var t0=doyOf(year,m,1), t1=doyOf(year,m+1,1);
     for(var H=0;H<24;H++){
       var d='',pen=false;
@@ -228,15 +286,15 @@ var SunDial = (function(){
         var inst=new Date(Date.UTC(year,0,1)+Math.floor(t)*dayMs+(H-std/60)*3600e3);
         var s=sunPos(inst,lat,lng);
         if(s.alt<1){pen=false;continue;}
-        var p=P(s.shadow,dayR(year,Math.min(t,t1)));
+        var p=P(s.shadow,ring.r1+(Math.min(t,t1)-t0)/(t1-t0)*(ring.r0-ring.r1));
         d+=(pen?'L':'M')+f(p[0])+' '+f(p[1]); pen=true;
       }
       if(d) out.push(d);
     }
     return out;
   }
-  function todayR(date,tz){var p={};fmtFor(tz).formatToParts(date).forEach(function(x){p[x.type]=x.value;});var y=+p.year;return dayR(y,doyOf(y,+p.month-1,+p.day)+0.5);}
-  return {svg:svg, sunPos:sunPos, rings:rings, P:P, todayR:todayR, monthHours:monthHours, tcolor:tcolor, PAINT:PAINT, TBINS:TBINS, stickFor:stickFor};
+  function todayR(date,tz,ord){var p={};fmtFor(tz).formatToParts(date).forEach(function(x){p[x.type]=x.value;});var y=+p.year;return Seq(y,ord).rAt(Seq(y,ord).uOf(doyOf(y,+p.month-1,+p.day)+0.5));}
+  return {svg:svg, sunPos:sunPos, rings:rings, orderText:orderText, MONTHS:MONTHS, P:P, todayR:todayR, monthHours:monthHours, tcolor:tcolor, PAINT:PAINT, TBINS:TBINS, stickFor:stickFor};
 })();
 if (typeof module!=='undefined') module.exports=SunDial;
 </script>
@@ -284,7 +342,7 @@ var PDFX=(function(){
         ['Build','Glue on a rigid board, cut the 20 cm circle, drill the centre cross, fix the rod.'],
         ['Stick',stickTxt],
         ['Place','Level, in full sun. Red arrow to true south'+(p.decl!=null?'; with a compass use the blue dashed "compass S" line ('+Math.abs(p.decl).toFixed(1)+'° '+(p.decl<0?'E':'W')+' of true S)':'')+'. Best check: at solar noon the shadow runs along the red solar-noon line.'],
-        ['Read','Find today: 1 Jan at the rim, 31 Dec at the centre, the 1st of each month outermost. Read the hour line where the shadow crosses today. Numbers are local clock time.'],
+        ['Read','Find today: '+(p.order?p.order.centre+' at the centre, '+p.order.rim+' at the rim, the 1st of each month '+p.order.first:'1 Jan at the centre, 31 Dec at the rim, the 1st of each month innermost')+'. Read the hour line where the shadow crosses today. Numbers are local clock time.'],
       ];
       if(hasDst) steps.push(['Clock change','Months marked * include summer time. In the month the clocks change, readings are 1 h off for the days on the other side of the change.']);
       doc.setFontSize(8.2);
@@ -364,9 +422,9 @@ dlP.then(function(dl){ if(dl) $('pdf').style.display=''; });
 $('pdf').onclick=function(){
   var p=cur, btn=this, msg=$('pdfmsg'); if(!p) return;
   btn.disabled=true; msg.textContent='Building the PDF…';
-  var k=placeKey(p); if(!cache[k]) cache[k]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick});
-  p.ccName=p.cc?regionName(p.cc):'';
-  Promise.all([dlP,PDFX.make(p,cache[k].body)]).then(function(r){
+  var body=dialFor(p).body;
+  p.ccName=p.cc?regionName(p.cc):''; p.order=SunDial.orderText(YEAR,ORD);
+  Promise.all([dlP,PDFX.make(p,body)]).then(function(r){
     if(!r[0]) throw {message:'downloads are not available in this view'};
     msg.textContent=IN_CLAUDE?'Confirm the download…':'Saving…';
     return r[0].save({filename:'sundial-'+(p.name.normalize('NFD').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase()||'place')+'.pdf',data:r[1]});
@@ -378,7 +436,24 @@ function showCircle(){try{return localStorage.getItem('sundial-circle')!=='off';
 function circleBtn(){$('circ').textContent=showCircle()?'◯ Hide circle':'◯ Show circle';}
 $('circ').onclick=function(){try{localStorage.setItem('sundial-circle',showCircle()?'off':'on');}catch(e){} circleBtn(); if(cur) draw();};
 circleBtn();
-function placeKey(p){return p.name+'|'+p.lat.toFixed(3)+'|'+p.lng.toFixed(3);}
+// month order: inner month (0–11) and direction (+1 increasing outward, −1 decreasing); default Jan, increasing
+var ORD={inner:0,dir:1};
+try{var oi=parseInt(localStorage.getItem('sundial-inner'),10); if(oi>=0&&oi<12) ORD.inner=oi; if(localStorage.getItem('sundial-dir')==='dec') ORD.dir=-1;}catch(e){}
+function orderUI(){
+  $('inner').value=String(ORD.inner); $('dir').value=ORD.dir>0?'inc':'dec';
+  var t=SunDial.orderText(YEAR,ORD);
+  $('ordtxt').textContent=t.centre+' at the centre → '+t.rim+' at the rim';
+  $('first').textContent=t.first;
+}
+function setOrder(){
+  ORD={inner:+$('inner').value, dir:$('dir').value==='dec'?-1:1};
+  try{localStorage.setItem('sundial-inner',String(ORD.inner)); localStorage.setItem('sundial-dir',ORD.dir>0?'inc':'dec');}catch(e){}
+  orderUI(); if(cur) draw();
+}
+$('inner').innerHTML=SunDial.MONTHS.map(function(n,i){return '<option value="'+i+'">'+n+'</option>';}).join('');
+$('inner').onchange=setOrder; $('dir').onchange=setOrder; orderUI();
+function dialFor(p){var k=placeKey(p); if(!cache[k]) cache[k]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick,inner:ORD.inner,dir:ORD.dir}); return cache[k];}
+function placeKey(p){return p.name+'|'+p.lat.toFixed(3)+'|'+p.lng.toFixed(3)+'|'+ORD.inner+'|'+ORD.dir;}
 function setPlace(p,save){
   if(!p.tz){try{p.tz=tzlookup(p.lat,p.lng);}catch(e){p.tz='UTC';}}
   var pre=PRESETS.filter(function(x){return Math.abs(x.lat-p.lat)<0.02&&Math.abs(x.lng-p.lng)<0.02;})[0];
@@ -394,7 +469,7 @@ function setPlace(p,save){
 var samplerP=null;
 function sampler(){ if(!samplerP){ samplerP=(window.claude&&window.claude.use)?window.claude.use('sample').catch(function(){return null;}):Promise.resolve(null);} return samplerP; }
 function tKey(p){return (IN_CLAUDE?'sundial-temps:':'sundial-temps-era5:')+p.lat.toFixed(2)+','+p.lng.toFixed(2);}
-function applyTemps(p,t,src){ p.temps=t; p.tsrc=src; p.tstate='ok'; delete cache[placeKey(p)]; if(cur===p){info();draw();} }
+function applyTemps(p,t,src){ p.temps=t; p.tsrc=src; p.tstate='ok'; Object.keys(cache).forEach(function(k){if(k.indexOf(p.name+'|'+p.lat.toFixed(3)+'|'+p.lng.toFixed(3)+'|')===0) delete cache[k];}); if(cur===p){info();draw();} }
 function claudeTemps(p){
   return sampler().then(function(s){
     if(!s) throw {message:'not available in this view'};
@@ -446,14 +521,12 @@ function info(){
 }
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function draw(){
-  var p=cur, k=placeKey(p);
-  if(!cache[k]) cache[k]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick});
-  var b=cache[k], now=new Date(), s=SunDial.sunPos(now,p.lat,p.lng);
+  var p=cur, b=dialFor(p), now=new Date(), s=SunDial.sunPos(now,p.lat,p.lng);
   var fT=new Intl.DateTimeFormat('en-GB',{timeZone:p.tz,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   var m=+new Intl.DateTimeFormat('en-GB',{timeZone:p.tz,month:'numeric'}).format(now)-1;
-  var ring=b.rings[m], tR=(ring.r0+ring.r1)/2, extra='';
+  var ring=b.rings[m], tR=(ring.ri+ring.ro)/2, extra='';
   // current month: thicker hour lines + outline of the band
-  var base='<circle cx="0" cy="0" r="'+((ring.r0+ring.r1)/2).toFixed(2)+'" fill="none" stroke="#1d1b17" stroke-width="'+(ring.r1-ring.r0).toFixed(2)+'" opacity=".2"/>';
+  var base='<circle id="monthband" data-m="'+m+'" cx="0" cy="0" r="'+tR.toFixed(2)+'" fill="none" stroke="#1d1b17" stroke-width="'+(ring.ro-ring.ri).toFixed(2)+'" opacity=".2"/>';
 
 
   var H=p.stick||400, txt;

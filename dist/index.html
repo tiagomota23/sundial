@@ -40,6 +40,11 @@ svg{width:100%;height:auto;display:block}
 .scr-loc{font-size:11px}
 .scr-acc{font-size:11px;font-weight:normal;color:#5a5345}
 .scr-aid.cal{opacity:.4}
+.scr-nx{position:absolute;top:4px;right:4px;border:none!important;background:transparent!important;color:inherit!important;font-size:18px!important;padding:2px 8px!important}
+.scr-n{position:absolute}
+.scr-nopen{position:absolute;right:8px;top:calc(50% - 60px);z-index:2}
+.scr.land .scr-nopen{right:auto;left:calc(50% + 14px);top:8px}
+.scr-nopen.green{background:#1d7a33!important;color:#fff!important;border-color:#0f5221!important}
 .scr-frow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .scr .scr-sw{display:inline-flex;align-items:center;gap:6px}
 .scr-fnote{font-size:11px;flex-basis:100%}
@@ -125,6 +130,7 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
   <svg id="scrsvg" xmlns="http://www.w3.org/2000/svg"></svg>
   <button id="scrx" class="scr-x" aria-label="Exit screen dial">✕ Exit</button>
   <div class="scr-n" id="scrn">
+    <button id="scrnx" class="scr-nx" aria-label="Close this box" hidden>✕</button>
     <div id="scrnt"><b>true N →</b> point the right edge north</div>
     <div id="scrloc" class="scr-loc" hidden></div>
     <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow" aria-hidden="true"></span> <span id="scrturn"></span> <span id="scracc" class="scr-acc"></span></div>
@@ -139,6 +145,7 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
     <div><button id="scrdiagbtn" class="scr-link">ⓘ details</button><div id="scrdiag" class="scr-diag" hidden>No compass readings yet.</div></div>
     <div class="scr-warn">Phone compasses can be off by several degrees; metal (including a metal stick) and magnets disturb them. Check at solar noon: the shadow should lie on the red noon line.</div>
   </div>
+  <button id="scrnopen" class="scr-nopen" hidden>🧭 Show box</button>
   <button id="scrsh" class="scr-sh">Show computed shadow</button>
 </div>
 <div class="ov" id="cfgov"><div class="sheet" role="dialog" aria-label="Month order">
@@ -708,6 +715,8 @@ function scrFollowUI(){
   $('scrlock').setAttribute('aria-pressed',SCR.lock?'true':'false'); $('scrlock').textContent=SCR.lock?'🔒 Dial locked (tap to unlock)':'🔓 Lock dial';
   $('scrlock').hidden=!SCR.follow; $('scrfnote').hidden=!SCR.follow;
 }
+$('scrnx').onclick=function(){ $('scrn').hidden=true; $('scrnopen').hidden=false; };
+$('scrnopen').onclick=function(){ $('scrn').hidden=false; $('scrnopen').hidden=true; };
 $('scrfollow').onclick=function(){ SCR.follow=!SCR.follow; SCR.lock=false; if(!SCR.follow) scrRotTo(0,true); scrFollowUI(); };
 $('scrlock').onclick=function(){ SCR.lock=!SCR.lock; scrFollowUI(); };
 function scrOpen(){
@@ -716,6 +725,7 @@ function scrOpen(){
   var el=$('scr'); try{var fs=el.requestFullscreen||el.webkitRequestFullscreen; if(fs){var r=fs.call(el); if(r&&r.catch) r.catch(function(){});}}catch(e){}
   SCR.rot=0; SCR.rotTarget=0; SCR.follow=true; SCR.lock=false; if(SCR.anim){cancelAnimationFrame(SCR.anim); SCR.anim=null;}
   $('scrfrow').hidden=true; scrFollowUI();
+  SCR.wasAligned=false; $('scrnx').hidden=true; $('scrn').hidden=false; $('scrnopen').hidden=true; $('scrnopen').classList.remove('green');
   scrWake(); scrDraw(); compStart(false); viewSeg(); scrLocate();
 }
 // Screen dial uses the current location: drawn at once with the selected place, redrawn when a fix arrives
@@ -798,7 +808,8 @@ function compReading(mag,beta,gamma,acc){
   if(SCR.follow&&!SCR.lock&&!cal&&flat) scrRotTo(diff);   // calibration flagged or tilted: hold the last good rotation
   if(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15)){SCR.aligned=false; $('scrn').classList.remove('green'); aid.classList.remove('ok'); $('scrarrow').textContent='▭'; $('scrturn').textContent='lay the phone flat'; aid.setAttribute('aria-label','lay the phone flat'); return;}
   // aligned: enter within ±2°, leave beyond ±3° (no flicker at the edge); the whole box turns green
-  var ok=Math.abs(diff)<=(SCR.aligned?3:2); SCR.aligned=ok&&!cal; aid.classList.toggle('ok',SCR.aligned); $('scrn').classList.toggle('green',SCR.aligned);
+  var ok=Math.abs(diff)<=(SCR.aligned?3:2); SCR.aligned=ok&&!cal; aid.classList.toggle('ok',SCR.aligned); $('scrn').classList.toggle('green',SCR.aligned); $('scrnopen').classList.toggle('green',SCR.aligned);
+  if(SCR.aligned&&!SCR.wasAligned){ SCR.wasAligned=true; $('scrnx').hidden=false; }   // once aligned, the box can be closed
   if(ok) $('scrarrow').textContent='✓'; else $('scrarrow').innerHTML=arcArrow(diff);
   $('scrturn').textContent=ok?'aligned':Math.round(Math.abs(diff))+'°';
   aid.setAttribute('aria-label',ok?'aligned':('turn '+(diff>0?'clockwise':'anticlockwise')+' '+Math.round(Math.abs(diff))+' degrees')); aid.dataset.turn=ok?'ok':(diff>0?'cw':'ccw');

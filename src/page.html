@@ -40,6 +40,11 @@ svg{width:100%;height:auto;display:block}
 .scr-loc{font-size:11px}
 .scr-acc{font-size:11px;font-weight:normal;color:#5a5345}
 .scr-aid.cal{opacity:.4}
+.scr-nx{position:absolute;top:4px;right:4px;border:none!important;background:transparent!important;color:inherit!important;font-size:18px!important;padding:2px 8px!important}
+.scr-n{position:absolute}
+.scr-nopen{position:absolute;right:8px;top:calc(50% - 60px);z-index:2}
+.scr.land .scr-nopen{right:auto;left:calc(50% + 14px);top:8px}
+.scr-nopen.green{background:#1d7a33!important;color:#fff!important;border-color:#0f5221!important}
 .scr-frow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .scr .scr-sw{display:inline-flex;align-items:center;gap:6px}
 .scr-fnote{font-size:11px;flex-basis:100%}
@@ -125,6 +130,7 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
   <svg id="scrsvg" xmlns="http://www.w3.org/2000/svg"></svg>
   <button id="scrx" class="scr-x" aria-label="Exit screen dial">✕ Exit</button>
   <div class="scr-n" id="scrn">
+    <button id="scrnx" class="scr-nx" aria-label="Close this box" hidden>✕</button>
     <div id="scrnt"><b>true N →</b> point the right edge north</div>
     <div id="scrloc" class="scr-loc" hidden></div>
     <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow" aria-hidden="true"></span> <span id="scrturn"></span> <span id="scracc" class="scr-acc"></span></div>
@@ -139,6 +145,7 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
     <div><button id="scrdiagbtn" class="scr-link">ⓘ details</button><div id="scrdiag" class="scr-diag" hidden>No compass readings yet.</div></div>
     <div class="scr-warn">Phone compasses can be off by several degrees; metal (including a metal stick) and magnets disturb them. Check at solar noon: the shadow should lie on the red noon line.</div>
   </div>
+  <button id="scrnopen" class="scr-nopen" hidden>🧭 Show box</button>
   <button id="scrsh" class="scr-sh">Show computed shadow</button>
 </div>
 <div class="ov" id="cfgov"><div class="sheet" role="dialog" aria-label="Month order">

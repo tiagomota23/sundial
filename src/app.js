@@ -213,7 +213,7 @@ function scrDraw(){
   // keep every label upright on the screen
   Array.prototype.forEach.call(svg.querySelectorAll('#scrdial text'),function(t){t.setAttribute('transform','rotate('+(-L.rot)+' '+t.getAttribute('x')+' '+t.getAttribute('y')+')');});
   var d=p.decl;
-  $('scrnt').innerHTML='<b>true '+L.half+' '+L.arrow+'</b> point the '+L.edgeName+' '+L.edge+(d!=null?'<br><small>compass: true '+L.half+' is '+Math.abs(d).toFixed(1)+'° '+(d>=0?'E':'W')+' of magnetic '+L.half+'</small>':'');
+  $('scrnt').innerHTML='<b>true '+L.half+' '+L.arrow+'</b> point the '+L.edgeName+' '+L.edge+(d!=null?'<br><small>compass: true '+L.half+' is '+Math.abs(d).toFixed(1)+'° '+((L.half==='N')===(d>=0)?'W':'E')+' of magnetic '+L.half+'</small>':'');
   var hidden=cache[key].rings.filter(function(r){return p.lat>=0?r.dec>p.lat:r.dec<p.lat;}).map(function(r){return r.name;});
   $('scrnote').textContent=hidden.length?'In '+hidden.join(', ')+' the noon shadow falls on the half not shown.':'';
   $('scrnote').hidden=!hidden.length;
@@ -243,31 +243,48 @@ $('scrsh').onclick=function(){SCR.shadow=!SCR.shadow; scrDraw();};
 // ---- Compass aid: live "turn left/right" towards the layout's target heading (top of the phone pointing true W, or E)
 function compHandler(abs){
   return function(e){
-    var mag=null;
-    if(typeof e.webkitCompassHeading==='number'&&isFinite(e.webkitCompassHeading)) mag=e.webkitCompassHeading;   // iPhone/iPad: magnetic heading of the top
+    var mag=null, acc=null;
+    if(typeof e.webkitCompassHeading==='number'&&isFinite(e.webkitCompassHeading)){ mag=e.webkitCompassHeading;   // iPhone/iPad: magnetic heading of the device's top
+      if(typeof e.webkitCompassAccuracy==='number') acc=e.webkitCompassAccuracy; }                                  // ± degrees; negative = not calibrated
     else if((abs||e.absolute===true)&&typeof e.alpha==='number'&&isFinite(e.alpha)) mag=((360-e.alpha)%360+360)%360;   // Android: absolute alpha
     if(mag==null) return;
-    compReading(mag, e.beta, e.gamma);
+    compReading(mag, e.beta, e.gamma, acc);
   };
 }
-function compReading(mag,beta,gamma){
+// arc arrow: sweep grows with the deviation (15°…180°), clockwise = turn clockwise (seen from above)
+function arcArrow(diff){
+  var sw=Math.max(15,Math.min(179,Math.abs(diff))), dir=diff>0?1:-1, r=15, c=22, a0=-90, a1=a0+dir*sw, rad=Math.PI/180;
+  var p=function(a,rr){return [c+(rr||r)*Math.cos(a*rad), c+(rr||r)*Math.sin(a*rad)];}, s0=p(a0), s1=p(a1);
+  var t=[-Math.sin(a1*rad)*dir, Math.cos(a1*rad)*dir], tip=[s1[0]+t[0]*5,s1[1]+t[1]*5], b1=p(a1,r-4), b2=p(a1,r+4);
+  return '<svg id="scrarc" data-sweep="'+sw.toFixed(1)+'" data-dir="'+(dir>0?'cw':'ccw')+'" width="44" height="44" viewBox="0 0 44 44"><circle cx="'+c+'" cy="'+c+'" r="'+r+'" fill="none" stroke="currentColor" stroke-width="2" opacity=".15"/><path d="M'+s0[0].toFixed(2)+' '+s0[1].toFixed(2)+' A'+r+' '+r+' 0 0 '+(dir>0?1:0)+' '+s1[0].toFixed(2)+' '+s1[1].toFixed(2)+'" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>'+
+    '<path d="M'+tip[0].toFixed(2)+' '+tip[1].toFixed(2)+' L'+b1[0].toFixed(2)+' '+b1[1].toFixed(2)+' L'+b2[0].toFixed(2)+' '+b2[1].toFixed(2)+' Z" fill="currentColor"/></svg>';
+}
+function compReading(mag,beta,gamma,acc){
   if(!SCR.open||!cur) return;
   clearTimeout(SCR.timer); SCR.timer=null; $('scrcomp').hidden=true;
-  var tr=((mag+(cur.decl||0))%360+360)%360, a=tr*Math.PI/180;
+  var decl=cur.decl||0, tr=((mag+decl)%360+360)%360, a=tr*Math.PI/180;
   if(SCR.head==null) SCR.head={x:Math.cos(a),y:Math.sin(a)}; else {SCR.head.x+=0.25*(Math.cos(a)-SCR.head.x); SCR.head.y+=0.25*(Math.sin(a)-SCR.head.y);}
+  // stability: spread of the last 16 raw readings (circular standard deviation)
+  SCR.recent=(SCR.recent||[]).concat([[Math.cos(a),Math.sin(a)]]).slice(-16);
+  var mx=0,my=0; SCR.recent.forEach(function(v){mx+=v[0];my+=v[1];}); var Rl=Math.hypot(mx,my)/SCR.recent.length, spread=Math.sqrt(-2*Math.log(Math.max(Rl,1e-9)))*180/Math.PI;
   // h: true heading of the device's natural top; the screen's top points h + screen-orientation angle
-  var h=(Math.atan2(SCR.head.y,SCR.head.x)*180/Math.PI+360)%360, L=scrLayout(cur), top=(h+scrAngle())%360;
-  var diff=((L.target-top)%360+540)%360-180;   // + = turn right (clockwise seen from above)
+  var ang=scrAngle(), h=(Math.atan2(SCR.head.y,SCR.head.x)*180/Math.PI+360)%360, L=scrLayout(cur), top=(h+ang)%360;
+  var diff=((L.target-top)%360+540)%360-180;   // + = turn clockwise (right) seen from above
   var aid=$('scraid'); aid.hidden=false;
-  if(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15)){aid.classList.remove('ok'); $('scrarrow').textContent='▭'; $('scrturn').textContent='lay the phone flat'; aid.setAttribute('aria-label','lay the phone flat'); return;}
-  // rounded arrow: ↻ turn clockwise (right), ↺ turn anticlockwise (left), seen from above
-  var ok=Math.abs(diff)<=2; aid.classList.toggle('ok',ok);
-  $('scrarrow').textContent=ok?'✓':(diff>0?'↻':'↺'); $('scrturn').textContent=ok?'aligned':Math.round(Math.abs(diff))+'°';
-  aid.setAttribute('aria-label',ok?'aligned':('turn '+(diff>0?'clockwise':'anticlockwise')+' '+Math.round(Math.abs(diff))+' degrees')); aid.dataset.turn=ok?'ok':(diff>0?'cw':'ccw');
+  var cal=SCR.needCal||(acc!=null&&(acc<0||acc>15))||(SCR.recent.length>=10&&spread>15);
+  $('scrcal').hidden=!cal; aid.classList.toggle('cal',cal);
+  $('scracc').textContent=acc!=null&&acc>=0?'compass ±'+Math.round(acc)+'°':'';
+  $('scrdiag').textContent='magnetic '+mag.toFixed(1)+'° · accuracy '+(acc==null?'n/a':(acc<0?'invalid':'±'+acc.toFixed(0)+'°'))+' · declination '+(decl>=0?'+':'')+decl.toFixed(1)+'° · true '+tr.toFixed(1)+'° (smoothed '+h.toFixed(1)+'°) · screen angle '+ang+'°'+(typeof window.orientation==='number'?' (window.orientation '+window.orientation+'°)':'')+' · screen top '+top.toFixed(1)+'° · target '+L.target+'° · diff '+(diff>=0?'+':'')+diff.toFixed(1)+'° · spread '+spread.toFixed(1)+'°';
   aid.dataset.diff=diff.toFixed(2); aid.dataset.heading=h.toFixed(2); aid.dataset.target=String(L.target);
+  if(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15)){aid.classList.remove('ok'); $('scrarrow').textContent='▭'; $('scrturn').textContent='lay the phone flat'; aid.setAttribute('aria-label','lay the phone flat'); return;}
+  var ok=Math.abs(diff)<=2; aid.classList.toggle('ok',ok&&!cal);
+  if(ok) $('scrarrow').textContent='✓'; else $('scrarrow').innerHTML=arcArrow(diff);
+  $('scrturn').textContent=ok?'aligned':Math.round(Math.abs(diff))+'°';
+  aid.setAttribute('aria-label',ok?'aligned':('turn '+(diff>0?'clockwise':'anticlockwise')+' '+Math.round(Math.abs(diff))+' degrees')); aid.dataset.turn=ok?'ok':(diff>0?'cw':'ccw');
 }
+window.addEventListener('compassneedscalibration',function(e){ if(!SCR.open) return; SCR.needCal=true; $('scrcal').hidden=false; $('scraid').classList.add('cal'); try{e.preventDefault();}catch(x){} });
 function compListen(){
-  compStop(true); SCR.head=null; SCR.listening=[];
+  compStop(true); SCR.head=null; SCR.recent=[]; SCR.needCal=false; $('scrcal').hidden=true; SCR.listening=[];
   [['deviceorientationabsolute',true],['deviceorientation',false]].forEach(function(x){var fn=compHandler(x[1]); window.addEventListener(x[0],fn); SCR.listening.push([x[0],fn]);});
   SCR.timer=setTimeout(function(){ compStop(true); $('scraid').hidden=true; if(SCR.asked) $('scrcomp').hidden=true; },3000);
 }
@@ -282,6 +299,7 @@ function compStart(){
   $('scrcomp').hidden=typeof DOE.requestPermission!=='function';
   compListen();
 }
+$('scrdiagbtn').onclick=function(){var d=$('scrdiag'); d.hidden=!d.hidden; this.textContent=d.hidden?'ⓘ details':'ⓘ hide details';};
 $('scrcomp').onclick=function(){
   var DOE=window.DeviceOrientationEvent;
   SCR.asked=true;

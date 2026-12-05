@@ -26,7 +26,7 @@ svg{width:100%;height:auto;display:block}
 .retry{margin:8px 0 4px}
 .scr{position:fixed;inset:0;z-index:40;background:#fff;color:#1d1b17;overflow:hidden;touch-action:none}
 .scr[hidden]{display:none}
-.scr svg{position:absolute;left:0;top:0;display:block}
+#scrsvg{position:absolute;left:0;top:0;display:block}
 .scr button{border:1px solid #1d1b17;background:#fff;color:#1d1b17;border-radius:999px;padding:5px 10px;font:inherit;font-size:12px;cursor:pointer}
 .scr-x{position:absolute;top:max(10px,env(safe-area-inset-top));right:10px}
 .scr-n{position:absolute;right:6px;bottom:calc(50% + 14px);background:#fff;border:1.5px solid #1d1b17;border-radius:10px;padding:5px 8px;font-size:12px;line-height:1.3;max-width:min(58vw,320px);display:flex;flex-direction:column;gap:4px;text-align:left}
@@ -36,7 +36,12 @@ svg{width:100%;height:auto;display:block}
 .scr-aid[hidden],.scr [hidden]{display:none}
 .scr-aid{font-size:15px;font-weight:bold;display:flex;align-items:center;gap:6px}
 .scr-aid.ok{color:#1d7a33}
-.scr-arrow{display:inline-block;font-size:28px;line-height:1}
+.scr-arrow{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:44px;font-size:26px;line-height:1}
+.scr-acc{font-size:11px;font-weight:normal;color:#5a5345}
+.scr-aid.cal{opacity:.4}
+.scr-cal{color:#9a2b14;font-weight:bold;font-size:12px}
+.scr .scr-link{all:unset;cursor:pointer;font-size:11px;color:#2f5d8a;text-decoration:underline}
+.scr-diag{font-family:ui-monospace,Menlo,monospace;font-size:10px;color:#1d1b17;word-break:break-word}
 .scr-warn{color:#5a5345;font-size:9.5px}
 .seg{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:var(--card)}
 .bar .seg button{all:unset;cursor:pointer;font-size:13px;padding:7px 12px;color:var(--soft)}
@@ -106,9 +111,11 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
   <button id="scrx" class="scr-x" aria-label="Exit screen dial">✕ Exit</button>
   <div class="scr-n" id="scrn">
     <div id="scrnt"><b>true N →</b> point the right edge north</div>
-    <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow" aria-hidden="true">↻</span> <span id="scrturn"></span></div>
+    <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow" aria-hidden="true"></span> <span id="scrturn"></span> <span id="scracc" class="scr-acc"></span></div>
+    <div id="scrcal" class="scr-cal" hidden>Compass needs calibrating: move the phone in a figure-8 away from metal and magnets (remove MagSafe cases).</div>
     <button id="scrcomp" hidden>🧭 Use phone compass</button>
     <div id="scrnote" hidden></div>
+    <div><button id="scrdiagbtn" class="scr-link">ⓘ details</button><div id="scrdiag" class="scr-diag" hidden>No compass readings yet.</div></div>
     <div class="scr-warn">Phone compasses can be off by several degrees; metal (including a metal stick) and magnets disturb them. Check at solar noon: the shadow should lie on the red noon line.</div>
   </div>
   <button id="scrsh" class="scr-sh">Show computed shadow</button>

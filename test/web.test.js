@@ -215,13 +215,14 @@ async function compassAid(browser, url) {
     return { ctx, page, errors };
   };
   const fire = (page, type, props) => page.evaluate(([type, props]) => { const e = new Event(type); for (const k in props) Object.defineProperty(e, k, { value: props[k] }); window.dispatchEvent(e); }, [type, props]);
-  const state = page => page.evaluate(() => { const a = document.getElementById('scraid'); return { shown: !a.hidden, text: document.getElementById('scrarrow').textContent + ' ' + document.getElementById('scrturn').textContent, ok: a.classList.contains('ok'), diff: +a.dataset.diff, head: +a.dataset.heading }; });
+  const state = page => page.evaluate(() => { const a = document.getElementById('scraid'); return { shown: !a.hidden, text: (() => { const ar = document.getElementById('scrarrow'), sv = ar.querySelector('svg'); return (sv ? (sv.dataset.dir === 'cw' ? '↻' : '↺') : ar.textContent) + ' ' + document.getElementById('scrturn').textContent; })(), sweep: (() => { const sv = document.querySelector('#scrarrow svg'); return sv ? +sv.dataset.sweep : null; })(), cal: !document.getElementById('scrcal').hidden && a.classList.contains('cal'), acc: document.getElementById('scracc').textContent, diag: document.getElementById('scrdiag').textContent, ok: a.classList.contains('ok'), diff: +a.dataset.diff, head: +a.dataset.heading }; });
   const reopen = async page => { await page.click('#scrx'); await page.click('#scrbtn'); };
 
   // Android: absolute alpha, heading = 360 − alpha
   let { ctx, page, errors } = await mk(false);
   await page.click('#scrbtn');
-  const declTxt = (await page.textContent('#scrn')).match(/([\d.]+)° ([EW])/), decl = declTxt ? (+declTxt[1]) * (declTxt[2] === 'E' ? 1 : -1) : 0;
+  const declTxt = (await page.textContent('#scrn')).match(/([\d.]+)° ([EW])/), decl = declTxt ? (+declTxt[1]) * (declTxt[2] === 'E' ? -1 : 1) : 0;   // "true N is x° E of magnetic N" ⇔ magnetic N is west ⇔ declination −x
+  check('compass: declination wording for Lisboa (west declination)', /true N is 0\.9° E of magnetic N/.test(await page.textContent('#scrn')), (await page.textContent('#scrn')).slice(0, 90));
   await fire(page, 'deviceorientation', { alpha: 110, beta: 0, gamma: 0, absolute: false });
   check('compass: relative (non-absolute) readings ignored', !(await state(page)).shown);
   await fire(page, 'deviceorientationabsolute', { alpha: 110, beta: 0, gamma: 0, absolute: true });   // magnetic 250°
@@ -241,6 +242,26 @@ async function compassAid(browser, url) {
   await fire(page, 'deviceorientationabsolute', { alpha: (360 - (270 - decl)) % 360, beta: 35, gamma: 0, absolute: true });
   st = await state(page);
   check('compass: "lay the phone flat" when tilted', st.text === '▭ lay the phone flat' && !st.ok, st.text);
+  await reopen(page);
+  await fire(page, 'deviceorientationabsolute', { alpha: (360 - (180 - decl)) % 360, beta: 0, gamma: 0, absolute: true });   // 90° off
+  const big = await state(page);
+  await reopen(page);
+  await fire(page, 'deviceorientationabsolute', { alpha: (360 - (250 - decl)) % 360, beta: 0, gamma: 0, absolute: true });   // 20° off
+  const small = await state(page);
+  check('compass: arc arrow sweep follows the deviation (90° vs 20°)', big.sweep === 90 && small.sweep === 20 && big.text === '↻ 90°' && small.text === '↻ 20°', `${big.sweep} / ${small.sweep}`);
+  await reopen(page);
+  await fire(page, 'deviceorientationabsolute', { alpha: (360 - (269 - decl)) % 360, beta: 0, gamma: 0, absolute: true });
+  check('compass: within ±2° the arc becomes ✓ aligned', (await state(page)).text === '✓ aligned');
+  await reopen(page);
+  for (let i = 0; i < 12; i++) await fire(page, 'deviceorientationabsolute', { alpha: i % 2 ? 40 : 160, beta: 0, gamma: 0, absolute: true });
+  check('compass (Android): jumping readings → calibrate message, aid greyed', (await state(page)).cal);
+  await reopen(page);
+  await fire(page, 'deviceorientationabsolute', { alpha: 100, beta: 0, gamma: 0, absolute: true });
+  await page.evaluate(() => window.dispatchEvent(new Event('compassneedscalibration')));
+  check('compass (Android): compassneedscalibration → calibrate message', (await state(page)).cal);
+  await page.click('#scrdiagbtn');
+  const dg = await state(page);
+  check('compass: details line shows raw heading, declination, screen angle, target, diff; no clock time', await page.isVisible('#scrdiag') && /magnetic 260\.0°/.test(dg.diag) && /declination -0\.9°/.test(dg.diag) && /screen angle 0°/.test(dg.diag) && /target 270°/.test(dg.diag) && /diff /.test(dg.diag) && !/\b\d{1,2}:\d{2}\b/.test(dg.diag), dg.diag.slice(0, 120));
   await reopen(page); await page.waitForTimeout(3300);
   check('compass: aid hidden when no readings arrive', !(await state(page)).shown && !(await page.isVisible('#scrcomp')));
   check('compass (Android): no page errors', errors.length === 0, errors.join(' | '));
@@ -273,6 +294,13 @@ async function compassAid(browser, url) {
   await fire(page, 'deviceorientation', { webkitCompassHeading: 265, alpha: 0, beta: 1, gamma: 1 });
   st = await state(page);
   check('compass (iPhone): webkitCompassHeading path', st.shown && Math.abs(st.head - (265 + decl)) < 0.06 && st.text === `↻ ${Math.round(5 - decl)}°`, `${st.text}, heading ${st.head}`);
+  await fire(page, 'deviceorientation', { webkitCompassHeading: 265, webkitCompassAccuracy: 5, alpha: 0, beta: 1, gamma: 1 });
+  st = await state(page);
+  check('compass (iPhone): accuracy shown (±5°), no calibrate message', !st.cal && /±5°/.test(st.acc), st.acc);
+  await fire(page, 'deviceorientation', { webkitCompassHeading: 265, webkitCompassAccuracy: -1, alpha: 0, beta: 1, gamma: 1 });
+  check('compass (iPhone): accuracy −1 → calibrate', (await state(page)).cal);
+  await fire(page, 'deviceorientation', { webkitCompassHeading: 265, webkitCompassAccuracy: 30, alpha: 0, beta: 1, gamma: 1 });
+  check('compass (iPhone): accuracy ±30° → calibrate', (await state(page)).cal);
   check('compass (iPhone): no page errors', errors.length === 0, errors.join(' | '));
   await ctx.close();
 }
@@ -295,6 +323,15 @@ async function compassAid(browser, url) {
   await screenDial(browser, url, 'iPhone landscape', iphoneL);
   await screenDial(browser, url, 'Sydney, iPhone landscape', iphoneL, { name: 'Sydney', cc: 'AU', lat: -33.8688, lng: 151.2093, tz: 'Australia/Sydney' });
   await compassAid(browser, url);
+  {
+    const ctxD = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
+    await ctxD.route('https://archive-api.open-meteo.com/**', r => r.abort());
+    await ctxD.addInitScript(() => localStorage.setItem('sundial-place', JSON.stringify({ name: 'Seattle', cc: 'US', lat: 47.6062, lng: -122.3321, tz: 'America/Los_Angeles' })));
+    const pg = await ctxD.newPage(); await pg.goto(url); await pg.waitForSelector('#d #dialbody path'); await pg.click('#scrbtn');
+    const t = await pg.textContent('#scrn');
+    check('compass: declination wording for Seattle (east declination)', /true N is 1[45]\.\d° W of magnetic N/.test(t), t.match(/true N is[^N]*N/)?.[0]);
+    await ctxD.close();
+  }
   await browser.close(); server.close();
   const failed = results.filter(x => !x).length;
   console.log(failed ? `web: ${failed} FAILED` : `web: all ${results.length} checks PASS`);

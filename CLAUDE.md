@@ -32,6 +32,10 @@ The page must never display the current time. The user reads it from the dial.
 
 `dist/index.html` stays self-contained. Inside Claude, the only runtime fetches allowed are the PDF libraries from cdn.jsdelivr.net. The web app's only runtime fetch is archive-api.open-meteo.com.
 
+## PDFs only on demand
+
+Generate PDFs only when the user asks for one. Don't regenerate print sheets as part of other work, and don't commit PDFs: `print/*.pdf` is git-ignored.
+
 ## Independent project
 
 This repo is independent of the user's other projects. Don't put its files in other repos or folders.

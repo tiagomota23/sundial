@@ -68,7 +68,7 @@ This runs both builds and all three tests. The Playwright tests need Chromium. T
 npm run print -- --year 2027
 ```
 
-This needs `rsvg-convert` (`apt-get install librsvg2-bin` / `brew install librsvg`). It writes `print/sundial-lisboa-<year>.pdf` and `print/sundial-castelo-de-bode-<year>.pdf`, plus their SVGs. Without `--year` it uses the current year. The dial depends on the year (summer-time dates, leap years).
+This needs `rsvg-convert` (`apt-get install librsvg2-bin` / `brew install librsvg`). It writes `print/sundial-lisboa-<year>.pdf` and `print/sundial-castelo-de-bode-<year>.pdf`, plus their SVGs. Without `--year` it uses the current year. The dial depends on the year (summer-time dates, leap years). PDFs are made on demand only: they are not kept in the repository (`print/*.pdf` is git-ignored), so run the command when you need a sheet.
 
 When printing:
 

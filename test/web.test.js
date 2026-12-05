@@ -49,6 +49,26 @@ async function run(browser, label, ctxOpts, url) {
   await page.reload(); await page.waitForSelector('#d #dialbody path');
   check(`${label}: offline worker controls the page`, await page.evaluate(() => !!navigator.serviceWorker.controller));
 
+  // geolocation denied first → "Try again" → allowed → Porto (permission watcher hidden so the button does the work)
+  await ctx.clearPermissions();
+  await page.evaluate(() => Object.defineProperty(navigator, 'permissions', { value: undefined, configurable: true }));
+  await page.click('#geo');
+  await page.waitForSelector('#georetry', { timeout: 8000 });
+  check(`${label}: denied location offers "Try again"`, /allow location for this site/i.test(await page.textContent('#geomsg')) && await page.isVisible('#coord'));
+  await ctx.grantPermissions(['geolocation']);
+  await page.click('#georetry');
+  await page.waitForFunction(() => /Near Porto/.test(document.getElementById('title').textContent), null, { timeout: 8000 });
+  check(`${label}: "Try again" after allowing finds Porto`, !(await page.isVisible('#locov')), await page.textContent('#title'));
+  await page.evaluate(() => delete navigator.permissions);
+
+  // the same, retried by itself when the permission turns to "granted" while the pop-up is open
+  await ctx.clearPermissions();
+  await page.click('#geo');
+  await page.waitForSelector('#georetry', { timeout: 8000 });
+  await ctx.grantPermissions(['geolocation']);
+  const auto = await page.waitForFunction(() => !document.getElementById('locov').classList.contains('open'), null, { timeout: 8000 }).then(() => true, () => false);
+  check(`${label}: allowing location retries by itself`, auto && /Near Porto/.test(await page.textContent('#title')));
+
   // geolocation (works outside Claude)
   await page.click('#geo');
   await page.waitForFunction(() => /Porto/.test(document.getElementById('title').textContent), null, { timeout: 8000 });

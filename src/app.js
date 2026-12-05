@@ -167,26 +167,36 @@ $('q').addEventListener('input',function(){clearTimeout(tmr);var q=this.value;tm
   box.querySelectorAll('button').forEach(function(btn){btn.onclick=function(){setPlace(r[+btn.dataset.i],true);};});
 },120);});
 document.querySelectorAll('.preset').forEach(function(b){b.onclick=function(){var p=PRESETS[+b.dataset.i];setPlace({name:p.name,cc:p.cc,lat:p.lat,lng:p.lng,tz:p.tz},true);};});
-$('geo').onclick=function(){
-  var msg=$('geomsg'); openOv(); $('coordbox').style.display='flex'; $('coord').placeholder='Paste here, e.g. 38.7223, -9.1393'; msg.textContent='Asking your browser for your location… You can also paste coordinates below.'; var settled=false; var guard=setTimeout(function(){ if(!settled){settled=true; fallback('No answer from the browser about your location.');} },5000);
-  var fallback=function(why){
-    if(settled&&why!=='No answer from the browser about your location.') return; settled=true; clearTimeout(guard);
+var geoReq=0, geoPerm=null;
+function askLocation(){
+  var id=++geoReq, msg=$('geomsg'); openOv(); $('coordbox').style.display='flex'; $('coord').placeholder='Paste here, e.g. 38.7223, -9.1393'; msg.textContent='Asking your browser for your location… You can also paste coordinates below.';
+  var settled=false; var guard=setTimeout(function(){fallback('No answer from the browser about your location.');},5000);
+  var fallback=function(why,denied){
+    if(settled||id!==geoReq) return; settled=true; clearTimeout(guard);
     var tz=null; try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone;}catch(e){}
     load(); var guess=null; if(tz){var ti=TZS.indexOf(tz); for(var i=0;i<rows.length;i++){if(rows[i].tz===tz){guess=rows[i];break;}}}
-    msg.innerHTML=esc(why)+'<br><b>Instead, paste your coordinates below.</b> iPhone: open Apple Maps, tap your blue dot, swipe up and tap the coordinates to copy them. Android: in Google Maps, long-press your blue dot and copy the numbers shown at the top.'+(guess?'<br>Or <button id="tzguess" class="link">use '+esc(guess.name)+'</button> (main city in your time zone).':'');
+    msg.innerHTML=esc(why)+(denied?'<br>Allow location for this site in your browser or phone settings first, then press Try again.':'')+'<br><button id="georetry" class="retry">Try again</button>'+'<br><b>Instead, paste your coordinates below.</b> iPhone: open Apple Maps, tap your blue dot, swipe up and tap the coordinates to copy them. Android: in Google Maps, long-press your blue dot and copy the numbers shown at the top.'+(guess?'<br>Or <button id="tzguess" class="link">use '+esc(guess.name)+'</button> (main city in your time zone).':'');
     $('coordbox').style.display='flex'; $('coord').placeholder='Paste here, e.g. 38.7223, -9.1393';
+    $('georetry').onclick=askLocation;
     var g=$('tzguess'); if(g) g.onclick=function(){closeOv();setPlace(guess,true);};
   };
   if(!navigator.geolocation){fallback('Location is not available in this browser.');return;}
   try{
     navigator.geolocation.getCurrentPosition(function(pos){
-      if(settled) return; settled=true; clearTimeout(guard);
+      if(settled||id!==geoReq) return; settled=true; clearTimeout(guard);
       var la=pos.coords.latitude, lo=pos.coords.longitude, n=nearest(la,lo);
       closeOv();
       setPlace({name:(n.city&&n.km<25?'Near '+n.city.name:'My location'),cc:n.city&&n.km<25?n.city.cc:'',lat:la,lng:lo},true);
-    },function(){fallback('Your location couldn’t be read here (this page runs in a sandbox that may block it).');},{timeout:10000,maximumAge:600000});
+    },function(err){var denied=err&&err.code===1; fallback(denied?'Location access is blocked for this page.':'Your location couldn’t be read here (this page runs in a sandbox that may block it).',denied);},{timeout:10000,maximumAge:600000});
   }catch(e){fallback('Your location couldn’t be read here.');}
-};
+  // retry by itself when the user allows location while the pop-up shows the fallback
+  if(!geoPerm&&navigator.permissions&&navigator.permissions.query){
+    try{navigator.permissions.query({name:'geolocation'}).then(function(st){geoPerm=st;
+      st.onchange=function(){if(st.state==='granted'&&$('locov').classList.contains('open')&&$('georetry')) askLocation();};
+    },function(){});}catch(e){}
+  }
+}
+$('geo').onclick=askLocation;
 $('coordgo').onclick=function(){
   if(!$('coord').value.trim()){$('geomsg').innerHTML='<b>Type or paste your coordinates first</b> — the grey example in the box is only a hint.';$('coord').focus();return;}
   var m=$('coord').value.match(/(-?\d+(?:[.,]\d+)?)\s*°?\s*([NS])?[\s,;]+(-?\d+(?:[.,]\d+)?)\s*°?\s*([EWO])?/i);

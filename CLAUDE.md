@@ -14,6 +14,10 @@ After **every** change that affects `dist/index.html`, in the same session, with
 
 If publishing fails, say so plainly. The artifact is then out of date until it is fixed.
 
+Both outputs ship together. Every change to src/ goes out to both the web app (push, then confirm the Pages run succeeded) and the artifact (publish_files, then a sha256 check), from the same commit. Never ship one without the other. If either one fails, report it, and treat the other as out of sync until it is fixed.
+
+Every report gives: the commit on main, the Pages run result for that commit, and the artifact version with its sha256 match.
+
 ## The web app deploys itself
 
 https://tiagomota23.github.io/sundial/ is built from `main` by `.github/workflows/pages.yml` on every push. After pushing, check that the workflow run succeeded. Run `npm run build:web && npm run test:web` before pushing anything that changes the page.

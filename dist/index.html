@@ -56,6 +56,7 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
 <div id="results"></div>
 <div class="bar">
   <button id="geo">📍 Use my location</button>
+  <button id="circ">◯ Hide circle</button>
   <button id="pdf" style="display:none">⬇ Download PDF</button>
 </div>
 <div id="pdfmsg"></div>
@@ -373,6 +374,10 @@ $('pdf').onclick=function(){
     msg.textContent=(e&&e.code==='declined')?'Download cancelled.':(e&&e.code==='rate_limited')?'A download prompt is already open — try again in a moment.':'Couldn’t make the PDF: '+((e&&e.message)||'error');
   }).then(function(){btn.disabled=false;});
 };
+function showCircle(){try{return localStorage.getItem('sundial-circle')!=='off';}catch(e){return true;}}
+function circleBtn(){$('circ').textContent=showCircle()?'◯ Hide circle':'◯ Show circle';}
+$('circ').onclick=function(){try{localStorage.setItem('sundial-circle',showCircle()?'off':'on');}catch(e){} circleBtn(); if(cur) draw();};
+circleBtn();
 function placeKey(p){return p.name+'|'+p.lat.toFixed(3)+'|'+p.lng.toFixed(3);}
 function setPlace(p,save){
   if(!p.tz){try{p.tz=tzlookup(p.lat,p.lng);}catch(e){p.tz='UTC';}}
@@ -451,28 +456,32 @@ function draw(){
   var base='<circle cx="0" cy="0" r="'+((ring.r0+ring.r1)/2).toFixed(2)+'" fill="none" stroke="#1d1b17" stroke-width="'+(ring.r1-ring.r0).toFixed(2)+'" opacity=".2"/>';
 
 
-  var H=p.stick||400;
+  var H=p.stick||400, txt;
   if(s.alt>0.5){
-    var len=H/Math.tan(s.alt*Math.PI/180), L=Math.min(len,100), cap=len>100?'butt':'round', RC=6;
-    var seg=function(a,c){var e1=SunDial.P(s.shadow,a),e2=SunDial.P(s.shadow,c),xy='x1="'+e1[0].toFixed(2)+'" y1="'+e1[1].toFixed(2)+'" x2="'+e2[0].toFixed(2)+'" y2="'+e2[1].toFixed(2)+'"';
-      return '<line '+xy+' stroke="#000" stroke-width="5" stroke-linecap="butt" opacity=".12"/><line '+xy+' stroke="#000" stroke-width="3" stroke-linecap="butt" opacity=".5"/>';};
-    if(L>tR+RC){ extra+=seg(0,tR-RC)+seg(tR+RC,L); }
-    else if(L>tR-RC){ extra+=seg(0,tR-RC); }
-    else { extra+=seg(0,L); }
-    if(cap==='round'&&L<=100){var tip=SunDial.P(s.shadow,L); if(!(L>tR-RC&&L<tR+RC)) extra+='<circle cx="'+tip[0].toFixed(2)+'" cy="'+tip[1].toFixed(2)+'" r="1.5" fill="#000" opacity=".5"/>';}
-    if(L>=tR-RC){ var c=SunDial.P(s.shadow,Math.min(tR,L)), cx=c[0].toFixed(2), cy=c[1].toFixed(2), Z=1;
-      var a1=SunDial.P(s.shadow,Math.min(tR,L)-RC), a2=SunDial.P(s.shadow,Math.min(tR,L)+RC);
-      extra+='<defs><clipPath id="lc"><circle cx="'+cx+'" cy="'+cy+'" r="'+RC+'"/></clipPath></defs>';
+    var len=H/Math.tan(s.alt*Math.PI/180), L=Math.min(len,100), RC=6, Z=2.5, lens=showCircle()&&L>=tR-RC;
+    var xy=function(a,c){var e1=SunDial.P(s.shadow,a),e2=SunDial.P(s.shadow,c);return 'x1="'+e1[0].toFixed(2)+'" y1="'+e1[1].toFixed(2)+'" x2="'+e2[0].toFixed(2)+'" y2="'+e2[1].toFixed(2)+'"';};
+    var seg=function(a,c){return '<line '+xy(a,c)+' stroke="#000" stroke-width="5" stroke-linecap="butt" opacity=".12"/><line '+xy(a,c)+' stroke="#000" stroke-width="3" stroke-linecap="butt" opacity=".5"/>';};
+    var tip=function(){var t=SunDial.P(s.shadow,L);return len<=100?'<circle cx="'+t[0].toFixed(2)+'" cy="'+t[1].toFixed(2)+'" r="1.5" fill="#000" opacity=".5"/>':'';};
+    if(!lens){ extra+=seg(0,L)+tip(); }
+    else{
+      var rc=Math.min(tR,L), c=SunDial.P(s.shadow,rc), cx=c[0].toFixed(2), cy=c[1].toFixed(2);
+      if(rc-RC>0) extra+=seg(0,rc-RC);
+      if(L>rc+RC){ extra+=seg(rc+RC,L)+tip(); }
+      // lens: the dial, this month's band and the shadow under the circle, enlarged Z× about its centre
+      extra+='<g id="lens"><defs><clipPath id="lc"><circle cx="'+cx+'" cy="'+cy+'" r="'+RC+'"/></clipPath></defs>';
       extra+='<circle cx="'+cx+'" cy="'+cy+'" r="'+(RC+1.2)+'" fill="#000" opacity=".18"/>';
       extra+='<circle cx="'+cx+'" cy="'+cy+'" r="'+RC+'" fill="#fffdf8"/>';
-      extra+='<g clip-path="url(#lc)"><use href="#dialbody" transform="translate('+cx+' '+cy+') scale('+Z+') translate('+(-c[0]).toFixed(2)+' '+(-c[1]).toFixed(2)+')"/>';
-      var g1=SunDial.P(s.shadow,Math.max(0,tR-RC)), g2=SunDial.P(s.shadow,Math.min(L,tR+RC));
-      extra+='<line x1="'+g1[0].toFixed(2)+'" y1="'+g1[1].toFixed(2)+'" x2="'+g2[0].toFixed(2)+'" y2="'+g2[1].toFixed(2)+'" stroke="#000" stroke-width="3" opacity=".13"/></g>';
-      extra+='<circle cx="'+cx+'" cy="'+cy+'" r="'+RC+'" fill="none" stroke="#1d1b17" stroke-width="0.9"/>';
-      }
+      extra+='<g clip-path="url(#lc)"><g id="lensview" data-zoom="'+Z+'" transform="translate('+cx+' '+cy+') scale('+Z+') translate('+(-c[0]).toFixed(2)+' '+(-c[1]).toFixed(2)+')"><use href="#dialbody"/><line '+xy(0,L)+' stroke="#000" stroke-width="3" opacity=".13"/>'+tip()+'</g></g>';
+      extra+='<circle cx="'+cx+'" cy="'+cy+'" r="'+RC+'" fill="none" stroke="#1d1b17" stroke-width="0.9"/></g>';
+    }
     extra+='<circle cx="0" cy="0" r="2.6" fill="#3a3630"/><circle cx="-0.7" cy="-0.7" r="0.9" fill="#8a8273"/>';
-    txt='Sun '+s.alt.toFixed(1)+'° high, shadow pointing '+Math.round(s.shadow)+'° from north. Read the hour inside the circle on the shadow, in the middle of this month’s <b>'+ring.name+'</b> band.';
-  } else txt='The sun is down. This month is the darker <b>'+ring.name+'</b> band.';
+    txt='Sun '+s.alt.toFixed(1)+'° high, shadow pointing '+Math.round(s.shadow)+'° from north. '+(lens?'Read the hour inside the circle on the shadow, in the middle of this month’s <b>'+ring.name+'</b> band.':'Read the hour where the shadow crosses this month’s <b>'+ring.name+'</b> band.');
+  } else {
+    // night: a plain gray line where the shadow would point (opposite the sun)
+    var n2=SunDial.P(s.shadow,98);
+    extra+='<line id="nightline" x1="0" y1="0" x2="'+n2[0].toFixed(2)+'" y2="'+n2[1].toFixed(2)+'" stroke="#8a8273" stroke-width="0.8" stroke-linecap="round"/>';
+    txt='The sun is down. The gray line points away from the sun. This month is the darker <b>'+ring.name+'</b> band.';
+  }
   $('d').innerHTML='<g id="dialbody">'+b.body+base+'</g>'+extra; $('now').innerHTML=txt;
 }
 // search UI

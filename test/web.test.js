@@ -1,6 +1,7 @@
 // Web app (dist-web/) test: served over http://localhost, fixed time 2026-12-05 15:34 Europe/Lisbon.
 // Phone + desktop layouts, real geolocation, PDF download, ERA5 temperatures (mocked Open-Meteo), offline.
 const { chromium, devices } = require('playwright');
+const A = require('astronomy-engine');
 const http = require('http'), fs = require('fs'), path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', 'dist-web');
@@ -101,6 +102,42 @@ async function run(browser, label, ctxOpts, url) {
   await ctx.close();
 }
 
+// live-dial extras, once at desktop size: lens by day, circle toggle (kept across reloads), gray night line
+async function liveExtras(browser, url) {
+  const ctx = await browser.newContext({ viewport: { width: 1000, height: 900 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
+  await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
+  const errors = [];
+  const open = async (iso) => { const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message));
+    await page.clock.setFixedTime(new Date(iso)); await page.goto(url); await page.waitForSelector('#d #dialbody path'); return page; };
+  let page = await open('2026-12-05T15:34:00Z');
+  const lens = await page.evaluate(() => {
+    const v = document.getElementById('lensview'), c = document.querySelector('#lc circle'); if (!v || !c) return null;
+    const m = v.getAttribute('transform').match(/translate\(([-\d.]+) ([-\d.]+)\) scale\(([\d.]+)\) translate\(([-\d.]+) ([-\d.]+)\)/);
+    return { cx: +c.getAttribute('cx'), cy: +c.getAttribute('cy'), t: m && m.slice(1).map(Number), use: !!v.querySelector('use[href="#dialbody"]') };
+  });
+  check('lens by day: dial under the circle enlarged 2.5× about its centre', !!lens && lens.use && lens.t[2] === 2.5 &&
+    Math.abs(lens.t[0] - lens.cx) < 0.01 && Math.abs(lens.t[1] - lens.cy) < 0.01 && Math.abs(lens.t[3] + lens.cx) < 0.01 && Math.abs(lens.t[4] + lens.cy) < 0.01,
+    lens && `centre ${lens.cx}, ${lens.cy}`);
+  await page.click('#circ');
+  check('circle toggle off hides circle and lens', await page.locator('#lens').count() === 0 && await page.locator('#lc').count() === 0 && /Show circle/.test(await page.textContent('#circ')));
+  await page.reload(); await page.waitForSelector('#d #dialbody path');
+  check('circle setting kept after reload', await page.locator('#lens').count() === 0 && /Show circle/.test(await page.textContent('#circ')));
+  await page.click('#circ');
+  check('circle toggle on brings circle and lens back', await page.locator('#lens').count() === 1 && /Hide circle/.test(await page.textContent('#circ')));
+  await page.close();
+
+  const night = '2026-12-05T22:00:00Z';
+  page = await open(night);
+  const nl = await page.evaluate(() => { const l = document.getElementById('nightline'); return l && { x: +l.getAttribute('x2'), y: +l.getAttribute('y2'), stroke: l.getAttribute('stroke') }; });
+  const obs = new A.Observer(38.7223, -9.1393, 0), eq = A.Equator(A.Body.Sun, new Date(night), obs, true, true), hor = A.Horizon(new Date(night), obs, eq.ra, eq.dec);
+  const want = (hor.azimuth + 180) % 360, got = nl ? (Math.atan2(nl.x, -nl.y) * 180 / Math.PI + 360) % 360 : NaN, diff = Math.abs(((got - want + 540) % 360) - 180);
+  check('night: gray line opposite the sun (within 1°)', !!nl && hor.altitude < 0 && diff <= 1, nl && `line ${got.toFixed(2)}°, sun az + 180 = ${want.toFixed(2)}°`);
+  check('night: no shadow, circle or lens', await page.locator('#d line[opacity=".5"]').count() === 0 && await page.locator('#lc').count() === 0 && await page.locator('#lens').count() === 0);
+  check('night: no clock time shown', !/\b\d{1,2}:\d{2}\b/.test(await page.innerText('main')));
+  check('live extras: no page errors', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(r => server.listen(0, r));
   const url = `http://localhost:${server.address().port}/`;
@@ -110,6 +147,7 @@ async function run(browser, label, ctxOpts, url) {
   await run(browser, 'iPhone size', iphone, url);
   await run(browser, 'Android size', pixel, url);
   await run(browser, 'desktop', { viewport: { width: 1440, height: 900 } }, url);
+  await liveExtras(browser, url);
   await browser.close(); server.close();
   const failed = results.filter(x => !x).length;
   console.log(failed ? `web: ${failed} FAILED` : `web: all ${results.length} checks PASS`);

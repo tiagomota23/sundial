@@ -434,6 +434,52 @@ async function screenLocation(browser, url) {
   await ctx.close();
 }
 
+// screen dial "Today" mode: hour rays for today only
+async function todayMode(browser, url) {
+  const errors = [];
+  const open = async (iso) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
+    await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
+    const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message));
+    await page.clock.setFixedTime(new Date(iso)); await page.goto(url); await page.waitForSelector('#d #dialbody path');
+    await page.click('#scrbtn'); await page.waitForSelector('#scrdial path');
+    return { ctx, page };
+  };
+  const info = page => page.evaluate(() => {
+    const d = document.getElementById('scrdial'), p = { lat: 38.7223, lng: -9.1393 }, tz = 'Europe/Lisbon';
+    const o = {}; new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).forEach(x => o[x.type] = x.value);
+    let whole = 0; for (let h = 0; h < 24; h++) if (SunDial.sunPos(SunDial.clockToDate(+o.year, +o.month - 1, +o.day, h, tz), p.lat, p.lng).alt > 0) whole++;
+    const rays = [...d.querySelectorAll('line.todayray')].map(l => { const h = +l.dataset.h, x = +l.getAttribute('x2'), y = +l.getAttribute('y2'), b = (Math.atan2(x, -y) * 180 / Math.PI + 360) % 360;
+      const want = SunDial.sunPos(SunDial.clockToDate(+o.year, +o.month - 1, +o.day, h, tz), p.lat, p.lng).shadow; return { h, err: Math.abs(((b - want) % 360 + 540) % 360 - 180) }; });
+    const tilted = [...d.querySelectorAll('text')].filter(t => { const q = t.getCTM(); return Math.abs(q.b) > 1e-6 * Math.abs(q.a) || q.a <= 0; }).length;
+    return { whole, rays, tilted, bands: d.querySelectorAll('circle').length, monthLabs: [...d.querySelectorAll('text')].filter(t => /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/.test(t.textContent)).length,
+      labels: [...d.querySelectorAll('.todaylab')].map(t => +t.textContent), rise: !!document.getElementById('todayrise'), set: !!document.getElementById('todayset'), noon: !!document.getElementById('todaynoon') };
+  });
+  let { ctx, page } = await open('2026-12-05T15:34:00Z');
+  let yr = await page.evaluate(() => document.getElementById('scrdial').querySelectorAll('circle').length);
+  check('today: Year is the default (full dial with month bands)', await page.evaluate(() => document.getElementById('scrmyear').classList.contains('on')) && yr > 12);
+  await page.click('#scrmtoday');
+  let t = await info(page);
+  check('today: no month bands or month labels', t.bands <= 3 && t.monthLabs === 0, `${t.bands} circles`);
+  check('today: one ray per whole daylight hour', t.rays.length === t.whole && t.whole > 0, `${t.rays.length} rays, ${t.whole} hours`);
+  check('today: each ray within 0.5° of the computed shadow at that clock hour', t.rays.every(r => r.err < 0.5), `max ${Math.max(...t.rays.map(r => r.err)).toFixed(3)}°`);
+  check('today: sunrise, sunset and solar-noon rays', t.rise && t.set && t.noon);
+  check('today: labels upright', t.tilted === 0);
+  check('today: no clock time shown', !/\b\d{1,2}:\d{2}\b/.test(await page.innerText('#scr')));
+  check('today: December in Lisboa, hours 8–17 (standard time)', Math.min(...t.labels) === 8 && Math.max(...t.labels) === 17, t.labels.join(','));
+  await page.reload(); await page.waitForSelector('#d #dialbody path'); await page.click('#scrbtn'); await page.waitForSelector('#scrdial line');
+  check('today: setting kept after reload', await page.evaluate(() => document.getElementById('scrmtoday').classList.contains('on')) && (await info(page)).monthLabs === 0);
+  await ctx.close();
+  ({ ctx, page } = await open('2026-06-21T15:34:00Z'));
+  await page.click('#scrmtoday');
+  t = await info(page);
+  check('today: June in Lisboa uses summer time (hours up to 21, rays match legal time)', Math.max(...t.labels) === 21 && Math.min(...t.labels) === 7 && t.rays.every(r => r.err < 0.5), t.labels.join(','));
+  await page.click('#scrmyear');
+  check('today: back to Year restores the full dial', (await page.evaluate(() => document.getElementById('scrdial').querySelectorAll('circle').length)) > 12);
+  check('today: no page errors', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(r => server.listen(0, r));
   const url = `http://localhost:${server.address().port}/`;
@@ -455,6 +501,7 @@ async function screenLocation(browser, url) {
   await followCompass(browser, url);
   await arrowDirection(browser, url);
   await screenLocation(browser, url);
+  await todayMode(browser, url);
   {
     const ctxD = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
     await ctxD.route('https://archive-api.open-meteo.com/**', r => r.abort());

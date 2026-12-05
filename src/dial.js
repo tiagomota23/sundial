@@ -219,6 +219,6 @@ var SunDial = (function(){
     return out;
   }
   function todayR(date,tz,ord){var p={};fmtFor(tz).formatToParts(date).forEach(function(x){p[x.type]=x.value;});var y=+p.year;return Seq(y,ord).rAt(Seq(y,ord).uOf(doyOf(y,+p.month-1,+p.day)+0.5));}
-  return {svg:svg, sunPos:sunPos, rings:rings, orderText:orderText, MONTHS:MONTHS, P:P, todayR:todayR, monthHours:monthHours, tcolor:tcolor, PAINT:PAINT, TBINS:TBINS, stickFor:stickFor};
+  return {svg:svg, sunPos:sunPos, clockToDate:clockToDate, rings:rings, orderText:orderText, MONTHS:MONTHS, P:P, todayR:todayR, monthHours:monthHours, tcolor:tcolor, PAINT:PAINT, TBINS:TBINS, stickFor:stickFor};
 })();
 if (typeof module!=='undefined') module.exports=SunDial;

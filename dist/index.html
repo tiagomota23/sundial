@@ -139,6 +139,7 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
     <button id="scrnx" class="scr-nx" aria-label="Close this box" hidden>✕</button>
     <div id="scrnt"><b>true N →</b> point the right edge north</div>
     <div id="scrloc" class="scr-loc" hidden></div>
+    <div class="scr-frow"><span class="scr-lbl">Show</span><div class="scr-seg" role="group" aria-label="Show"><button id="scrmyear" class="on">Year</button><button id="scrmtoday">Today</button></div></div>
     <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow" aria-hidden="true"></span> <span id="scrturn"></span> <span id="scracc" class="scr-acc"></span></div>
     <div id="scrfrow" class="scr-frow" hidden>
       <span class="scr-lbl">Dial</span><div class="scr-seg" role="group" aria-label="Dial"><button id="scrmfollow" class="on" aria-pressed="true">Follow</button><button id="scrmhold" aria-pressed="false">Hold</button></div>
@@ -389,7 +390,7 @@ var SunDial = (function(){
     return out;
   }
   function todayR(date,tz,ord){var p={};fmtFor(tz).formatToParts(date).forEach(function(x){p[x.type]=x.value;});var y=+p.year;return Seq(y,ord).rAt(Seq(y,ord).uOf(doyOf(y,+p.month-1,+p.day)+0.5));}
-  return {svg:svg, sunPos:sunPos, rings:rings, orderText:orderText, MONTHS:MONTHS, P:P, todayR:todayR, monthHours:monthHours, tcolor:tcolor, PAINT:PAINT, TBINS:TBINS, stickFor:stickFor};
+  return {svg:svg, sunPos:sunPos, clockToDate:clockToDate, rings:rings, orderText:orderText, MONTHS:MONTHS, P:P, todayR:todayR, monthHours:monthHours, tcolor:tcolor, PAINT:PAINT, TBINS:TBINS, stickFor:stickFor};
 })();
 if (typeof module!=='undefined') module.exports=SunDial;
 </script>
@@ -672,6 +673,33 @@ function scrLayout(p){
     edgeName:land?'top edge':'right edge', arrow:land?'↑':'→'};
 }
 function scrAngle(){var a=null; try{if(screen.orientation&&typeof screen.orientation.angle==='number') a=screen.orientation.angle;}catch(e){} if(a==null&&typeof window.orientation==='number') a=window.orientation; return ((a||0)%360+360)%360;}
+// ---- Today mode (screen dial): one ray per hour of today's legal clock time, sunrise/sunset/noon rays, no month bands
+function todayYMD(tz){var o={}; new Intl.DateTimeFormat('en-GB',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).forEach(function(x){o[x.type]=x.value;}); return [+o.year,+o.month-1,+o.day];}
+function todayBody(p){
+  var d=todayYMD(p.tz), out=[], ink='#1d1b17', acc='#b5452b', f=function(n){return n.toFixed(2);};
+  var at=function(h){return SunDial.clockToDate(d[0],d[1],d[2],h,p.tz);}, sun=function(h){return SunDial.sunPos(at(h),p.lat,p.lng);};
+  out.push('<circle cx="0" cy="0" r="100" fill="#fffdf8" stroke="'+ink+'" stroke-width="0.4"/>');
+  out.push('<circle cx="0" cy="0" r="95" fill="#f6f1e6" stroke="#8a8273" stroke-width="0.25"/>');
+  var ray=function(b,r0,r1,attrs){var a=SunDial.P(b,r0), c=SunDial.P(b,r1); return '<line x1="'+f(a[0])+'" y1="'+f(a[1])+'" x2="'+f(c[0])+'" y2="'+f(c[1])+'" '+attrs+'/>';};
+  // sunrise / sunset: where the apparent altitude crosses 0 (minute steps), solar noon: shadow straight N or S
+  var rise=null, set=null, prev=sun(0).alt;
+  for(var m=1;m<=1440;m++){var a=sun(m/60).alt; if(prev<=0&&a>0&&rise==null) rise=m/60; if(prev>0&&a<=0) set=m/60; prev=a;}
+  if(rise!=null) out.push(ray(sun(rise).shadow,6,95,'id="todayrise" stroke="#d9822b" stroke-width="0.9"'));
+  if(set!=null) out.push(ray(sun(set).shadow,6,95,'id="todayset" stroke="#7d55a8" stroke-width="0.9"'));
+  var noonB=SunDial.sunPos(at(12),p.lat,p.lng).dec<p.lat?0:180;
+  out.push(ray(noonB,6,95,'id="todaynoon" stroke="'+acc+'" stroke-width="0.7"'));
+  var labs=[];
+  for(var h=0;h<24;h+=0.5){ var s=sun(h); if(s.alt<=0) continue;
+    if(h%1===0){ out.push(ray(s.shadow,6,95,'class="todayray" data-h="'+h+'" stroke="'+ink+'" stroke-width="0.45"')); var q=SunDial.P(s.shadow,88.5); labs.push('<text class="todaylab" x="'+f(q[0])+'" y="'+f(q[1])+'" font-size="3.6" font-weight="bold" text-anchor="middle" dominant-baseline="central" fill="'+ink+'" stroke="#f6f1e6" stroke-width="1.2" paint-order="stroke" font-family="Helvetica,Arial,sans-serif">'+h+'</text>'); }
+    else out.push(ray(s.shadow,6,95,'class="todayhalf" stroke="'+ink+'" stroke-width="0.25" stroke-dasharray="1.6 1.2" opacity=".7"'));
+  }
+  // marks kept from the dial: true-south arrow, letters, compass-S line
+  out.push('<line x1="0" y1="10" x2="0" y2="88" stroke="'+acc+'" stroke-width="0.9"/><path d="M0 95 L-3.2 86.5 L3.2 86.5 Z" fill="'+acc+'"/>');
+  [['N',0,-97.5],['E',97.5,0],['W',-97.5,0],['S',0,97.5]].forEach(function(a){out.push('<text x="'+a[1]+'" y="'+a[2]+'" font-size="3.2" text-anchor="middle" dominant-baseline="central" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">'+a[0]+'</text>');});
+  if(p.decl!=null){var m1=SunDial.P(180+p.decl,10), m2=SunDial.P(180+p.decl,99); out.push('<line x1="'+f(m1[0])+'" y1="'+f(m1[1])+'" x2="'+f(m2[0])+'" y2="'+f(m2[1])+'" stroke="#2f5d8a" stroke-width="0.35" stroke-dasharray="2 1"/>');}
+  out.push('<circle cx="0" cy="0" r="2.5" fill="none" stroke="'+ink+'" stroke-width="0.3"/>');
+  return out.concat(labs).join('');
+}
 function scrDraw(){
   if(!SCR.open||!cur) return;
   var p=cur, L=scrLayout(p), W=L.W, H=L.H, k=L.R/100;
@@ -682,7 +710,10 @@ function scrDraw(){
   if(SCR.shadow){var e=SunDial.P(s.shadow,100), day=s.alt>0.5; extra='<line id="scrshadow" data-night="'+(day?0:1)+'" x1="0" y1="0" x2="'+e[0].toFixed(2)+'" y2="'+e[1].toFixed(2)+'" stroke="'+(day?'#000':'#8a8273')+'" stroke-width="'+(day?2.5:1.6)+'" opacity="'+(day?'.45':'1')+'" stroke-linecap="round"/>';}
   var svg=$('scrsvg'); svg.setAttribute('width',W); svg.setAttribute('height',H); svg.setAttribute('viewBox','0 0 '+W+' '+H);
   // scrpos: stick point + scale; scrrot: live follow-compass rotation; scrdial: the layout's fixed rotation
-  var g='<g id="scrpos" transform="translate('+L.cx.toFixed(1)+' '+L.cy.toFixed(1)+') scale('+k.toFixed(4)+')"><g id="scrrot"><g id="scrdial" transform="rotate('+L.rot+')">'+cache[key].body+extra+'</g></g></g>';
+  var body=cache[key].body;
+  if(SCR.today){ var tk=placeKey(p)+'|today|'+todayYMD(p.tz).join('-'); if(!cache[tk]) cache[tk]=todayBody(p); body=cache[tk]; }   // new key each day: recomputed after midnight
+  $('scrmyear').classList.toggle('on',!SCR.today); $('scrmtoday').classList.toggle('on',SCR.today);
+  var g='<g id="scrpos" transform="translate('+L.cx.toFixed(1)+' '+L.cy.toFixed(1)+') scale('+k.toFixed(4)+')"><g id="scrrot"><g id="scrdial" transform="rotate('+L.rot+')">'+body+extra+'</g></g></g>';
   // stick point: half-circle notch on the long edge plus a cross
   var cx=L.cx, cy=L.cy;
   g+=L.land?'<g stroke="#1d1b17" fill="none" stroke-width="2"><path d="M'+(cx-16)+' '+cy+' A16 16 0 0 1 '+(cx+16)+' '+cy+'"/><path d="M'+cx+' '+cy+' V'+(cy-26)+' M'+(cx-8)+' '+(cy-8)+' H'+(cx+8)+'"/></g>'
@@ -723,6 +754,10 @@ function scrFollowUI(){
 $('scrnx').onclick=function(){ $('scrn').hidden=true; $('scrnopen').hidden=false; };
 $('scrnopen').onclick=function(){ $('scrn').hidden=false; $('scrnopen').hidden=true; };
 // Dial: Follow (turns with the compass) | Hold (keeps the current rotation)
+// Show: Year (the full dial) | Today (today's hour rays only); remembered
+try{SCR.today=localStorage.getItem('sundial-scrmode')==='today';}catch(e){SCR.today=false;}
+$('scrmyear').onclick=function(){SCR.today=false; try{localStorage.setItem('sundial-scrmode','year');}catch(e){} scrDraw();};
+$('scrmtoday').onclick=function(){SCR.today=true; try{localStorage.setItem('sundial-scrmode','today');}catch(e){} scrDraw();};
 $('scrmfollow').onclick=function(){ SCR.hold=false; scrFollowUI(); };
 $('scrmhold').onclick=function(){ SCR.hold=true; scrFollowUI(); };
 function scrOpen(){

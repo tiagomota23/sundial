@@ -1,0 +1,180 @@
+(function(){
+var YEAR=new Date().getFullYear();
+var LIS_T=[11.1,12.1,14.3,15.8,18.4,21.3,23.1,23.8,22.1,18.7,14.4,11.8], BODE_T=[9,10,12,14,17,19,22,22,21,17,12,10];
+var PRESETS=[
+  {name:'Lisboa',cc:'PT',lat:38.7223,lng:-9.1393,tz:'Europe/Lisbon',temps:LIS_T,tsrc:'IPMA normals 1991–2020'},
+  {name:'Castelo de Bode',cc:'PT',lat:39.545,lng:-8.320,tz:'Europe/Lisbon',temps:BODE_T,tsrc:'approx. averages for Tomar'}
+];
+var regionName=(function(){try{var dn=new Intl.DisplayNames(['en'],{type:'region'});return function(c){try{return dn.of(c)||c;}catch(e){return c;}};}catch(e){return function(c){return c;};}})();
+var rows=null, norm=null;
+function load(){ if(rows) return; rows=CITIES.split(';').map(function(s){var a=s.split('|');return {name:a[0],cc:a[1],lat:+a[2],lng:+a[3],pop:+a[4],tz:TZS[+a[5]]};}); norm=rows.map(function(r){return fold(r.name);}); }
+function fold(s){return s.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();}
+function search(q){
+  load(); var parts=q.split(','), n=fold(parts[0].trim()), c=parts[1]?fold(parts[1].trim()):'';
+  if(n.length<2) return [];
+  var ex=[],a=[],b=[];
+  for(var i=0;i<rows.length&&(ex.length+a.length<15);i++){
+    var nm=norm[i]; if(nm.indexOf(n)<0) continue;
+    if(c){var r=rows[i]; if(fold(r.cc).indexOf(c)!==0 && fold(regionName(r.cc)).indexOf(c)!==0) continue;}
+    if(nm===n) ex.push(rows[i]); else if(nm.indexOf(n)===0) a.push(rows[i]); else if(b.length<15) b.push(rows[i]);
+  }
+  return ex.concat(a,b).slice(0,15);
+}
+function nearest(lat,lng){
+  load(); var best=null,bd=1e9,big=null,bp=-1, cl=Math.cos(lat*Math.PI/180);
+  for(var i=0;i<rows.length;i++){var dy=rows[i].lat-lat, dx=(rows[i].lng-lng)*cl, d=dx*dx+dy*dy; if(d<bd){bd=d;best=rows[i];} if(d<0.05&&rows[i].pop>bp){bp=rows[i].pop;big=rows[i];}}
+  return big?{city:big,km:0}:{city:best, km:Math.sqrt(bd)*111};
+}
+var $=function(id){return document.getElementById(id);};
+var cur=null, cache={};
+var dlP=(window.claude&&window.claude.use)?window.claude.use('downloads').catch(function(){return null;}):Promise.resolve(null);
+dlP.then(function(dl){ if(dl) $('pdf').style.display=''; });
+$('pdf').onclick=function(){
+  var p=cur, btn=this, msg=$('pdfmsg'); if(!p) return;
+  btn.disabled=true; msg.textContent='Building the PDF…';
+  var k=placeKey(p); if(!cache[k]) cache[k]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick});
+  p.ccName=p.cc?regionName(p.cc):'';
+  Promise.all([dlP,PDFX.make(p,cache[k].body)]).then(function(r){
+    if(!r[0]) throw {message:'downloads are not available in this view'};
+    msg.textContent='Confirm the download…';
+    return r[0].save({filename:'sundial-'+(p.name.normalize('NFD').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase()||'place')+'.pdf',data:r[1]});
+  }).then(function(){msg.textContent='Saved. Print at 100% (actual size).';},function(e){
+    msg.textContent=(e&&e.code==='declined')?'Download cancelled.':(e&&e.code==='rate_limited')?'A download prompt is already open — try again in a moment.':'Couldn’t make the PDF: '+((e&&e.message)||'error');
+  }).then(function(){btn.disabled=false;});
+};
+function placeKey(p){return p.name+'|'+p.lat.toFixed(3)+'|'+p.lng.toFixed(3);}
+function setPlace(p,save){
+  if(!p.tz){try{p.tz=tzlookup(p.lat,p.lng);}catch(e){p.tz='UTC';}}
+  var pre=PRESETS.filter(function(x){return Math.abs(x.lat-p.lat)<0.02&&Math.abs(x.lng-p.lng)<0.02;})[0];
+  if(pre){p.temps=pre.temps;p.tsrc=pre.tsrc;}
+  p.decl=declAt(p.lat,p.lng,new Date());
+  p.stick=SunDial.stickFor(p.lat);
+  cur=p; $('results').innerHTML=''; $('q').value='';
+  if(save){try{localStorage.setItem('sundial-place',JSON.stringify({name:p.name,cc:p.cc,lat:p.lat,lng:p.lng,tz:p.tz}));}catch(e){}}
+  document.querySelectorAll('.preset').forEach(function(b){b.classList.toggle('on',PRESETS[+b.dataset.i]&&placeKey(PRESETS[+b.dataset.i])===placeKey(p));});
+  info(); draw();
+  if(!p.temps) getTemps(p,false);
+}
+var samplerP=null;
+function sampler(){ if(!samplerP){ samplerP=(window.claude&&window.claude.use)?window.claude.use('sample').catch(function(){return null;}):Promise.resolve(null);} return samplerP; }
+function tKey(p){return 'sundial-temps:'+p.lat.toFixed(2)+','+p.lng.toFixed(2);}
+function applyTemps(p,t,src){ p.temps=t; p.tsrc=src; p.tstate='ok'; delete cache[placeKey(p)]; if(cur===p){info();draw();} }
+function getTemps(p,retry){
+  try{var c=JSON.parse(localStorage.getItem(tKey(p))||'null'); if(c&&c.t&&c.t.length===12){applyTemps(p,c.t,c.src);return;}}catch(e){}
+  p.tstate='loading'; if(cur===p) info();
+  sampler().then(function(s){
+    if(!s) throw {message:'not available in this view'};
+    var where=p.name+(p.cc?', '+regionName(p.cc):'')+' (lat '+p.lat.toFixed(3)+', lon '+p.lng.toFixed(3)+')';
+    var prompt='You are a climatology reference. For the location '+where+', give the long-term average (climate normal, ideally 1991-2020) MEAN daily air temperature for each month, January to December, in degrees Celsius, one decimal. '+
+      'Use the nearest representative weather station or established climate tables for that place; account for altitude and coast vs inland. '+
+      'Reply with JSON only, no prose: {"temps":[12 numbers Jan..Dec],"basis":"short name of the station or source you relied on"}';
+    return s.json(prompt,{modelTier:'default'});
+  }).then(function(v){
+    var t=v&&v.temps;
+    if(!Array.isArray(t)||t.length!==12||t.some(function(x){return typeof x!=='number'||!isFinite(x)||x<-60||x>50;})) throw {message:'unexpected answer'};
+    t=t.map(function(x){return Math.round(x*10)/10;});
+    var src='Claude estimate'+(v.basis?' based on '+String(v.basis).slice(0,80):'')+' — approximate';
+    try{localStorage.setItem(tKey(p),JSON.stringify({t:t,src:src}));}catch(e){}
+    applyTemps(p,t,src);
+  }).catch(function(err){
+    p.tstate='error'; p.terr=(err&&err.code==='not_granted')?'permission not given':(err&&err.code==='rate_limited')?'too many requests, wait a moment':((err&&err.message)||'lookup failed').slice(0,60);
+    if(cur===p) info();
+  });
+}
+function fmtLat(v,pos,neg){return Math.abs(v).toFixed(2)+'°'+(v>=0?pos:neg);}
+function info(){
+  var p=cur, h='';
+  var full=p.name+(p.cc?', '+regionName(p.cc):''); $('title').textContent=full; document.title='Sundial · '+p.name;
+  h+='<b>'+esc(p.name)+(p.cc?', '+esc(regionName(p.cc)):'')+'</b> · '+fmtLat(p.lat,'N','S')+' '+fmtLat(p.lng,'E','W')+' · '+esc(p.tz);
+  h+='<br>Stick: '+(p.stick?'<b>'+(p.stick/10)+' cm</b> above the dial (shadow always past the rim)':'<b>the sun passes (nearly) overhead here</b> — around noon on those days the shadow stays inside the rim; any tall stick (e.g. 40 cm) still gives the direction');
+  if(p.decl!=null) h+='<br>Compass south: '+Math.abs(p.decl).toFixed(1)+'° '+(p.decl<0?'east':'west')+' of true south';
+  h+='<br>Band colours: '+(p.temps?'average monthly temperature ('+esc(p.tsrc)+')':(p.tstate==='loading'?'looking up average temperatures…':(p.tstate==='error'?'temperatures unavailable ('+esc(p.terr||'')+') <button class="link" id="tretry">try again</button>':'neutral')));
+  $('info').innerHTML=h;
+  var rb=$('tretry'); if(rb) rb.onclick=function(){getTemps(cur,true);};
+}
+function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function draw(){
+  var p=cur, k=placeKey(p);
+  if(!cache[k]) cache[k]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick});
+  var b=cache[k], now=new Date(), s=SunDial.sunPos(now,p.lat,p.lng);
+  var fT=new Intl.DateTimeFormat('en-GB',{timeZone:p.tz,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  var m=+new Intl.DateTimeFormat('en-GB',{timeZone:p.tz,month:'numeric'}).format(now)-1;
+  var ring=b.rings[m], tR=(ring.r0+ring.r1)/2, extra='';
+  // current month: thicker hour lines + outline of the band
+  var base='<circle cx="0" cy="0" r="'+((ring.r0+ring.r1)/2).toFixed(2)+'" fill="none" stroke="#1d1b17" stroke-width="'+(ring.r1-ring.r0).toFixed(2)+'" opacity=".2"/>';
+
+
+  var H=p.stick||400;
+  if(s.alt>0.5){
+    var len=H/Math.tan(s.alt*Math.PI/180), L=Math.min(len,100), cap=len>100?'butt':'round', RC=6;
+    var seg=function(a,c){var e1=SunDial.P(s.shadow,a),e2=SunDial.P(s.shadow,c),xy='x1="'+e1[0].toFixed(2)+'" y1="'+e1[1].toFixed(2)+'" x2="'+e2[0].toFixed(2)+'" y2="'+e2[1].toFixed(2)+'"';
+      return '<line '+xy+' stroke="#000" stroke-width="5" stroke-linecap="butt" opacity=".12"/><line '+xy+' stroke="#000" stroke-width="3" stroke-linecap="butt" opacity=".5"/>';};
+    if(L>tR+RC){ extra+=seg(0,tR-RC)+seg(tR+RC,L); }
+    else if(L>tR-RC){ extra+=seg(0,tR-RC); }
+    else { extra+=seg(0,L); }
+    if(cap==='round'&&L<=100){var tip=SunDial.P(s.shadow,L); if(!(L>tR-RC&&L<tR+RC)) extra+='<circle cx="'+tip[0].toFixed(2)+'" cy="'+tip[1].toFixed(2)+'" r="1.5" fill="#000" opacity=".5"/>';}
+    if(L>=tR-RC){ var c=SunDial.P(s.shadow,Math.min(tR,L)), cx=c[0].toFixed(2), cy=c[1].toFixed(2), Z=1;
+      var a1=SunDial.P(s.shadow,Math.min(tR,L)-RC), a2=SunDial.P(s.shadow,Math.min(tR,L)+RC);
+      extra+='<defs><clipPath id="lc"><circle cx="'+cx+'" cy="'+cy+'" r="'+RC+'"/></clipPath></defs>';
+      extra+='<circle cx="'+cx+'" cy="'+cy+'" r="'+(RC+1.2)+'" fill="#000" opacity=".18"/>';
+      extra+='<circle cx="'+cx+'" cy="'+cy+'" r="'+RC+'" fill="#fffdf8"/>';
+      extra+='<g clip-path="url(#lc)"><use href="#dialbody" transform="translate('+cx+' '+cy+') scale('+Z+') translate('+(-c[0]).toFixed(2)+' '+(-c[1]).toFixed(2)+')"/>';
+      var g1=SunDial.P(s.shadow,Math.max(0,tR-RC)), g2=SunDial.P(s.shadow,Math.min(L,tR+RC));
+      extra+='<line x1="'+g1[0].toFixed(2)+'" y1="'+g1[1].toFixed(2)+'" x2="'+g2[0].toFixed(2)+'" y2="'+g2[1].toFixed(2)+'" stroke="#000" stroke-width="3" opacity=".13"/></g>';
+      extra+='<circle cx="'+cx+'" cy="'+cy+'" r="'+RC+'" fill="none" stroke="#1d1b17" stroke-width="0.9"/>';
+      }
+    extra+='<circle cx="0" cy="0" r="2.6" fill="#3a3630"/><circle cx="-0.7" cy="-0.7" r="0.9" fill="#8a8273"/>';
+    txt='Sun '+s.alt.toFixed(1)+'° high, shadow pointing '+Math.round(s.shadow)+'° from north. Read the hour inside the circle on the shadow, in the middle of this month’s <b>'+ring.name+'</b> band.';
+  } else txt='The sun is down. This month is the darker <b>'+ring.name+'</b> band.';
+  $('d').innerHTML='<g id="dialbody">'+b.body+base+'</g>'+extra; $('now').innerHTML=txt;
+}
+// search UI
+var tmr;
+function openOv(){$('locov').classList.add('open');}
+function closeOv(){$('locov').classList.remove('open');$('coordbox').style.display='none';$('geomsg').innerHTML='';}
+$('locx').onclick=closeOv;
+$('locov').addEventListener('click',function(e){if(e.target===this) closeOv();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape') closeOv();});
+$('coord').addEventListener('keydown',function(e){if(e.key==='Enter') $('coordgo').click();});
+$('q').addEventListener('focus',closeOv);
+$('q').addEventListener('input',function(){clearTimeout(tmr);var q=this.value;tmr=setTimeout(function(){
+  var r=search(q), box=$('results');
+  box.innerHTML=r.map(function(c,i){return '<button data-i="'+i+'">'+esc(c.name)+'<span>'+esc(regionName(c.cc))+(c.pop?' · '+(c.pop>=1000?(c.pop/1000).toFixed(1)+' M':c.pop+' k'):'')+'</span></button>';}).join('')||(q.trim().length>=2?'<div class="none">No match. Try another spelling, or paste coordinates below.</div>':'');
+  box.querySelectorAll('button').forEach(function(btn){btn.onclick=function(){setPlace(r[+btn.dataset.i],true);};});
+},120);});
+document.querySelectorAll('.preset').forEach(function(b){b.onclick=function(){var p=PRESETS[+b.dataset.i];setPlace({name:p.name,cc:p.cc,lat:p.lat,lng:p.lng,tz:p.tz},true);};});
+$('geo').onclick=function(){
+  var msg=$('geomsg'); openOv(); $('coordbox').style.display='flex'; $('coord').placeholder='Paste here, e.g. 38.7223, -9.1393'; msg.textContent='Asking your browser for your location… You can also paste coordinates below.'; var settled=false; var guard=setTimeout(function(){ if(!settled){settled=true; fallback('No answer from the browser about your location.');} },5000);
+  var fallback=function(why){
+    if(settled&&why!=='No answer from the browser about your location.') return; settled=true; clearTimeout(guard);
+    var tz=null; try{tz=Intl.DateTimeFormat().resolvedOptions().timeZone;}catch(e){}
+    load(); var guess=null; if(tz){var ti=TZS.indexOf(tz); for(var i=0;i<rows.length;i++){if(rows[i].tz===tz){guess=rows[i];break;}}}
+    msg.innerHTML=esc(why)+'<br><b>Instead, paste your coordinates below.</b> iPhone: open Apple Maps, tap your blue dot, swipe up and tap the coordinates to copy them. Android: in Google Maps, long-press your blue dot and copy the numbers shown at the top.'+(guess?'<br>Or <button id="tzguess" class="link">use '+esc(guess.name)+'</button> (main city in your time zone).':'');
+    $('coordbox').style.display='flex'; $('coord').placeholder='Paste here, e.g. 38.7223, -9.1393';
+    var g=$('tzguess'); if(g) g.onclick=function(){closeOv();setPlace(guess,true);};
+  };
+  if(!navigator.geolocation){fallback('Location is not available in this browser.');return;}
+  try{
+    navigator.geolocation.getCurrentPosition(function(pos){
+      if(settled) return; settled=true; clearTimeout(guard);
+      var la=pos.coords.latitude, lo=pos.coords.longitude, n=nearest(la,lo);
+      closeOv();
+      setPlace({name:(n.city&&n.km<25?'Near '+n.city.name:'My location'),cc:n.city&&n.km<25?n.city.cc:'',lat:la,lng:lo},true);
+    },function(){fallback('Your location couldn’t be read here (this page runs in a sandbox that may block it).');},{timeout:10000,maximumAge:600000});
+  }catch(e){fallback('Your location couldn’t be read here.');}
+};
+$('coordgo').onclick=function(){
+  if(!$('coord').value.trim()){$('geomsg').innerHTML='<b>Type or paste your coordinates first</b> — the grey example in the box is only a hint.';$('coord').focus();return;}
+  var m=$('coord').value.match(/(-?\d+(?:[.,]\d+)?)\s*°?\s*([NS])?[\s,;]+(-?\d+(?:[.,]\d+)?)\s*°?\s*([EWO])?/i);
+  if(!m){$('geomsg').textContent='Couldn’t read that. Use decimal degrees, e.g. 38.7223, -9.1393';return;}
+  var la=parseFloat(m[1].replace(',','.')), lo=parseFloat(m[3].replace(',','.'));
+  if(m[2]&&/s/i.test(m[2])) la=-Math.abs(la); if(m[4]&&/[wo]/i.test(m[4])) lo=-Math.abs(lo);
+  if(Math.abs(la)>90||Math.abs(lo)>180){$('geomsg').textContent='Latitude must be within ±90 and longitude within ±180.';return;}
+  var n=nearest(la,lo); closeOv();
+  setPlace({name:(n.city&&n.km<25?'Near '+n.city.name:la.toFixed(3)+', '+lo.toFixed(3)),cc:n.city&&n.km<25?n.city.cc:'',lat:la,lng:lo},true);
+};
+var start=PRESETS[0];
+try{var sv=JSON.parse(localStorage.getItem('sundial-place')||'null'); if(sv&&typeof sv.lat==='number') start=sv;}catch(e){}
+setPlace({name:start.name,cc:start.cc,lat:start.lat,lng:start.lng,tz:start.tz},false);
+setInterval(draw,30000);
+})();

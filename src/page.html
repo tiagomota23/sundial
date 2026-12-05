@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sundial · 20 cm</title>
+<style>
+:root{--bg:#f6f1e6;--ink:#1d1b17;--mute:#7a7262;--soft:#5a5345;--card:#fffdf8;--line:#cbbfa6;--hair:#efe8d8;--hover:#f3ead6;--acc:#b5452b;--ph:#9a9282;color-scheme:light}
+html[data-theme="dark"]{--bg:#14130f;--ink:#ece6d8;--mute:#a59d8a;--soft:#c3bba8;--card:#22201a;--line:#3d392f;--hair:#2e2b24;--hover:#2b2820;--acc:#e0714f;--ph:#7d7666;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,Helvetica,Arial,sans-serif;transition:background .2s,color .2s}
+main{max-width:640px;margin:0 auto;padding:16px 14px 28px}
+.top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.theme{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;flex:none;margin-top:2px}
+.theme button{all:unset;cursor:pointer;font-size:12px;padding:5px 9px;color:var(--mute)}
+.theme button.on{background:var(--acc);color:#fff}
+h1{font-size:24px;margin:0 0 4px;line-height:1.2}.kicker{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--acc);margin-top:4px}.sub{color:var(--mute);font-size:13px;margin-bottom:10px}
+svg{width:100%;height:auto;display:block}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 6px}
+.bar button,.coordbox button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 13px;font:inherit;font-size:13px;color:var(--soft);cursor:pointer}
+#q{width:100%;box-sizing:border-box;font:inherit;font-size:15px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+#results{display:flex;flex-direction:column;margin-top:4px;background:var(--card);border-radius:10px;overflow:hidden}
+#results button{all:unset;cursor:pointer;padding:9px 12px;border-bottom:1px solid var(--hair);font-size:14px;display:flex;justify-content:space-between;gap:10px;color:var(--ink)}
+#results button span{color:var(--mute);font-size:12px;white-space:nowrap}
+#results button:hover{background:var(--hover)}
+#results .none{padding:9px 12px;font-size:13px;color:var(--mute)}
+#geomsg,#pdfmsg{font-size:13px;color:var(--soft);margin:4px 0}
+.link{all:unset;color:var(--acc);text-decoration:underline;cursor:pointer}
+.coordbox{display:none;gap:8px;margin:4px 0 8px}
+.coordbox input{flex:1;font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.info,.now{background:var(--card);border-radius:12px;padding:10px 14px;font-size:13.5px;line-height:1.55;margin:8px 0}
+.now b,.info b{color:var(--acc)}
+ul{padding-left:18px;font-size:13px;color:var(--soft);line-height:1.55}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:20;padding:16px}
+.ov.open{display:flex}
+.sheet{background:var(--card);color:var(--ink);width:100%;max-width:480px;border-radius:16px;padding:14px 16px 16px;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+.sh-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:16px}
+#locx{all:unset;cursor:pointer;font-size:18px;color:var(--mute);padding:2px 6px}
+.sheet #geomsg{font-size:14px;line-height:1.5}
+.sheet .coordbox{margin:12px 0 0}
+input,#q,.coordbox input{color:var(--ink);-webkit-text-fill-color:var(--ink);caret-color:var(--acc);opacity:1}
+input::placeholder{color:var(--ph);-webkit-text-fill-color:var(--ph);opacity:1}
+</style></head><body><script>
+(function(){var mq=window.matchMedia?matchMedia('(prefers-color-scheme: dark)'):null, pref='auto';
+try{pref=localStorage.getItem('sundial-theme')||'auto';}catch(e){}
+function apply(){var t=pref==='auto'?(mq&&mq.matches?'dark':'light'):pref;document.documentElement.setAttribute('data-theme',t);
+  document.querySelectorAll('.theme button').forEach(function(b){b.classList.toggle('on',b.dataset.t===pref);});}
+window.__setTheme=function(t){pref=t;try{localStorage.setItem('sundial-theme',t);}catch(e){}apply();};
+if(mq){if(mq.addEventListener)mq.addEventListener('change',apply);else if(mq.addListener)mq.addListener(apply);}
+apply(); document.addEventListener('DOMContentLoaded',function(){apply();document.querySelectorAll('.theme button').forEach(function(b){b.onclick=function(){window.__setTheme(b.dataset.t);};});});
+})();
+</script><main>
+<div class="top"><div class="kicker">Sundial · 20 cm disc, vertical stick</div>
+<div class="theme" role="group" aria-label="Page theme"><button data-t="light">☀︎ Light</button><button data-t="dark">☾ Dark</button><button data-t="auto">Auto</button></div></div>
+<h1 id="title">Sundial</h1>
+<div class="sub">Months in calendar order: 1 Jan at the rim → 31 Dec at the centre, so each hour is one continuous line. Orange = sunrise, purple = sunset, red = solar noon. This month's band is darker. The dark band is the stick's shadow now — read the hour inside its circle.</div>
+<input id="q" type="search" placeholder="Search any city (e.g. Porto, Tokyo, Paris, FR)" autocomplete="off">
+<div id="results"></div>
+<div class="bar">
+  <button id="geo">📍 Use my location</button>
+  <button id="pdf" style="display:none">⬇ Download PDF</button>
+</div>
+<div id="pdfmsg"></div>
+
+<svg id="d" viewBox="-102 -102 204 204"></svg>
+<div class="now" id="now"></div>
+<div class="info" id="info"></div>
+<ul>
+<li>Set the disc level, stick vertical at the centre cross, red arrow to <b>true</b> south — or the blue dashed “compass S” line to a compass needle. Best check: at solar noon the shadow runs over the red dots.</li>
+<li>Read where the shadow crosses today's position in your month band (the 1st is outermost). Numbers are local clock time; * = summer time.</li>
+<li>On the days the clocks change, the month's numbers can be 1 h off until the next month starts.</li>
+</ul>
+</main>
+<div class="ov" id="locov"><div class="sheet" role="dialog" aria-label="Use my location">
+  <div class="sh-h"><b>📍 Use my location</b><button id="locx" aria-label="Close">✕</button></div>
+  <div id="geomsg"></div>
+  <div class="coordbox" id="coordbox"><input id="coord" placeholder="38.7223, -9.1393" inputmode="decimal"><button id="coordgo">Go</button></div>
+</div></div>
+<script>/*LIBS*/</script>
+<script>/*CITIES*/</script>
+<script>/*DIAL*/</script>
+<script>/*PDF*/</script>
+<script>/*APP*/</script>
+</body></html>

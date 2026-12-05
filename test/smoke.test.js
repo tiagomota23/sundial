@@ -17,6 +17,9 @@ function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
   page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
   page.on('request', r => { const u = r.url(); if (!u.startsWith('file:') && !u.startsWith('data:')) external.push(u); });
   await page.clock.setFixedTime(new Date('2026-12-05T15:34:00Z')); // Lisbon = UTC in December
+  // dist/index.html is the Claude artifact: stand in for the artifact runtime (capabilities not granted),
+  // so the page takes its in-Claude paths and must not touch the network.
+  await page.addInitScript(() => { window.claude = { use: () => Promise.reject({ code: 'not_granted' }) }; });
   await page.goto(FILE);
 
   // initial render

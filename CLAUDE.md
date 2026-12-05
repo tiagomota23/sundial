@@ -14,6 +14,12 @@ After **every** change that affects `dist/index.html`, in the same session, with
 
 If publishing fails, say so plainly. The artifact is then out of date until it is fixed.
 
+## The web app deploys itself
+
+https://tiagomota23.github.io/sundial/ is built from `main` by `.github/workflows/pages.yml` on every push. After pushing, check that the workflow run succeeded. Run `npm run build:web && npm run test:web` before pushing anything that changes the page.
+
+`src/app.js` serves both builds: `IN_CLAUDE` picks the artifact capabilities (downloads, sample) inside Claude, and the browser download + Open-Meteo ERA5 temperatures elsewhere. Keep both paths working.
+
 ## Ask before changing how the dial looks or reads
 
 Labels, colours, geometry, line styles and band order are the user's call. Propose the change first; don't just make it.
@@ -24,7 +30,7 @@ The page must never display the current time. The user reads it from the dial.
 
 ## Single file
 
-`dist/index.html` stays self-contained. The only runtime fetches allowed are the PDF libraries from cdn.jsdelivr.net.
+`dist/index.html` stays self-contained. Inside Claude, the only runtime fetches allowed are the PDF libraries from cdn.jsdelivr.net. The web app's only runtime fetch is archive-api.open-meteo.com.
 
 ## Independent project
 

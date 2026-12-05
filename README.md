@@ -1,6 +1,11 @@
 # Sundial · 20 cm
 
-A web page that draws a **horizontal sundial with a vertical stick at the centre** (an azimuthal sundial) for any place on Earth. You print it on A4, glue it to a board and put a rod in the middle. `dist/index.html` is a single self-contained file. It is the same page as the published Claude artifact.
+A web page that draws a **horizontal sundial with a vertical stick at the centre** (an azimuthal sundial) for any place on Earth. You print it on A4, glue it to a board and put a rod in the middle.
+
+It is built two ways from the same source:
+
+— **Web app:** https://tiagomota23.github.io/sundial/. Installable on iPhone/iPad (Safari → Share → Add to Home Screen), Android (Chrome → Install app) and Mac/Windows/Linux (Chrome or Edge → install icon in the address bar). It works offline once opened. GitHub Actions deploys it on every push to `main`.
+— **Claude artifact:** `dist/index.html`, a single self-contained file. It is published as https://claude.ai/artifact/GNY1Ac3rn57vBxq17dbfFP.
 
 ## What it draws
 
@@ -9,8 +14,8 @@ A web page that draws a **horizontal sundial with a vertical stick at the centre
 — Hours: curves are in standard time. Labels show legal clock time for each month, and summer-time months are marked `*`. Whole hours are solid, half hours dashed.
 — Colours: orange = sunrise shadow, purple = sunset shadow, red line + dots = solar noon. The red arrow points to true south. The blue dashed line is compass south (WMM-2025, via `geomagnetism`).
 — Stick height: `ceil(100·tan(90−|lat|+23.44))/10 cm + 1 cm` (38 cm in Lisbon), so the shadow always passes the rim. Where the sun can reach ≥ 85°, the page says so instead.
-— Band colours: average monthly temperature in 6 fixed bins (<11, 11–14, 14–17, 17–20, 20–23, ≥23 °C). Lisboa uses IPMA 1991–2020 normals. Castelo de Bode (39.545, −8.320) uses approximate Tomar averages. For any other place the page asks Claude for an estimate through the artifact `sample` capability, labels it "Claude estimate — approximate" and caches it per place.
-— Page: city search (exact matches, then prefix, then substring, ranked by population; `name, country` filters); a "Use my location" pop-up with the paste-coordinates box shown at once and a 5 s fallback; a live, semi-transparent shadow with the current month's band shaded darker; a reading circle on the shadow; a light/dark/auto theme for the page only (the dial never changes); Download PDF through the artifact `downloads` capability.
+— Band colours: average monthly temperature in 6 fixed bins (<11, 11–14, 14–17, 17–20, 20–23, ≥23 °C). Lisboa uses IPMA 1991–2020 normals. Castelo de Bode (39.545, −8.320) uses approximate Tomar averages. For any other place, the web app uses ERA5 reanalysis 1991–2020 monthly means from Open-Meteo (free, no key), and the Claude artifact asks Claude for an estimate through the `sample` capability, labelled "Claude estimate — approximate". Both are cached per place.
+— Page: city search (exact matches, then prefix, then substring, ranked by population; `name, country` filters); a "Use my location" pop-up with the paste-coordinates box shown at once and a 5 s fallback; a live, semi-transparent shadow with the current month's band shaded darker; a reading circle on the shadow; a light/dark/auto theme for the page only (the dial never changes); Download PDF (a normal browser download in the web app, the `downloads` capability inside Claude).
 — The page never shows the clock time. You read the time from the dial.
 
 ## Layout
@@ -22,10 +27,13 @@ src/pdf.js               PDFX: in-page A4 PDF export (jsPDF + svg2pdf from cdn.j
 src/app.js               page logic
 scripts/libs-entry.js    tz-lookup + geomagnetism → build/libs.js (esbuild)
 scripts/build-cities.js  all-the-cities + tz-lookup → build/cities.js (≥ 5,000 people, by population)
-scripts/assemble.py      inlines everything → dist/index.html
+scripts/assemble.py      inlines everything → dist/index.html; with --web → dist-web/ (the web app)
+web/                     web-app extras: manifest, icons, offline service worker, head/tail snippets
+.github/workflows/       builds dist-web/ and deploys it to GitHub Pages on every push to main
 scripts/build-print.js   A4 print sheets (SVG + PDF via rsvg-convert) → print/
 test/numeric.test.js     sun positions vs astronomy-engine
-test/smoke.test.js       Playwright smoke test of dist/index.html
+test/smoke.test.js       Playwright smoke test of dist/index.html (in a stand-in Claude runtime)
+test/web.test.js         Playwright test of the web app at iPhone, Android and desktop sizes
 ```
 
 City rows are `name|CC|lat|lng|pop_k|tzIndex`, `;`-separated. `TZS` lists time zones in order of first appearance.
@@ -40,13 +48,19 @@ npm install
 npm run build
 ```
 
-This writes `dist/index.html` (about 1.75 MB). The only network fetches it makes at runtime are the two PDF libraries from `cdn.jsdelivr.net`, and only when you press Download PDF.
+This writes `dist/index.html` (about 1.75 MB). Inside Claude, the only network fetches it makes at runtime are the two PDF libraries from `cdn.jsdelivr.net`, and only when you press Download PDF.
+
+```bash
+npm run build:web
+```
+
+This writes the web app to `dist-web/` (about 2.3 MB: the page, manifest, icons, offline worker and local copies of jsPDF 4.2.1 and svg2pdf.js 2.9.0). Its only network call is to `archive-api.open-meteo.com`, once per new place, for temperatures.
 
 ```bash
 npm test
 ```
 
-This runs the build, the numeric test and the smoke test. The smoke test needs Playwright with Chromium. The numeric test compares `SunDial.sunPos` with astronomy-engine at 7 places × 6 dates every 30 min, sun ≥ 5°. It passes when the angular error of the sun's position is ≤ 0.3° (currently 0.22° at worst).
+This runs both builds and all three tests. The Playwright tests need Chromium. The web test serves `dist-web/` locally and checks, at iPhone, Android and desktop sizes: no sideways scrolling, location, temperatures (with a stand-in Open-Meteo answer), PDF download, offline reload and no page errors. The numeric test compares `SunDial.sunPos` with astronomy-engine at 7 places × 6 dates every 30 min, sun ≥ 5°. It passes when the angular error of the sun's position is ≤ 0.3° (currently 0.22° at worst).
 
 ## Print
 
@@ -64,8 +78,10 @@ When printing:
 
 ## Known limits
 
-— Geolocation is usually blocked inside the Claude app. Pasting coordinates (e.g. `39.545, -8.32`) is the real path.
-— Temperatures outside Lisboa and Castelo de Bode are Claude estimates, not measured data.
+— Geolocation is usually blocked inside the Claude app; pasting coordinates (e.g. `39.545, -8.32`) is the real path there. In the web app the browser asks for permission and it works.
+— Temperatures outside Lisboa and Castelo de Bode: in the web app, ERA5 reanalysis averages for the surrounding grid cell (about 10–30 km), which can differ from a local station by a degree or two in mountains or on coasts; inside Claude, Claude estimates, not data.
+— The web-app tests run in Chromium only. Safari (iPhone, Mac) and Firefox have not been tested automatically.
+— iPhone/iPad have no install button: install with Safari → Share → Add to Home Screen.
 — The reading in the middle of a band uses the 15th's position. The lines themselves are exact for every day.
 — Around the clock changes, the numbers are 1 h off for the days of that month that fall on the other side of the change.
 — The sun model is a compact formula, not a full ephemeris. Sun position errors are ≤ 0.22° against astronomy-engine. Shadow *direction* errors grow when the sun is nearly overhead (up to about 6° in the tropics at noon around the equinoxes). That only happens where the page already says the sun can pass (nearly) overhead.

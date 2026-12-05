@@ -2,7 +2,7 @@
   "name": "sundial",
   "version": "1.0.0",
   "private": true,
-  "description": "Horizontal sundial with a vertical stick (20 cm disc) — single self-contained HTML page",
+  "description": "Horizontal sundial with a vertical stick (20 cm disc) \u2014 single self-contained HTML page",
   "scripts": {
     "cities": "node scripts/build-cities.js",
     "libs": "esbuild scripts/libs-entry.js --bundle --minify --format=iife --platform=browser --outfile=build/libs.js",
@@ -10,13 +10,17 @@
     "print": "node scripts/build-print.js",
     "test:numeric": "node test/numeric.test.js",
     "test:smoke": "node test/smoke.test.js",
-    "test": "npm run build && npm run test:numeric && npm run test:smoke"
+    "test": "npm run build && npm run build:web && npm run test:numeric && npm run test:smoke && npm run test:web",
+    "build:web": "npm run libs && npm run cities && python3 scripts/assemble.py --web",
+    "test:web": "node test/web.test.js"
   },
   "devDependencies": {
     "all-the-cities": "^3.1.0",
     "astronomy-engine": "^2.1.19",
     "esbuild": "^0.28.2",
     "geomagnetism": "^0.2.0",
+    "jspdf": "4.2.1",
+    "svg2pdf.js": "2.9.0",
     "tz-lookup": "^6.1.25"
   }
 }

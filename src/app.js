@@ -27,7 +27,15 @@ function nearest(lat,lng){
 }
 var $=function(id){return document.getElementById(id);};
 var cur=null, cache={};
-var dlP=(window.claude&&window.claude.use)?window.claude.use('downloads').catch(function(){return null;}):Promise.resolve(null);
+// Inside Claude the artifact capabilities save files and estimate temperatures; anywhere else (the web app,
+// or this file opened directly) the browser downloads the PDF itself and temperatures come from ERA5 data.
+var IN_CLAUDE=!!(window.claude&&window.claude.use);
+var webDl={save:function(o){
+  var url=URL.createObjectURL(new Blob([o.data],{type:'application/pdf'})), a=document.createElement('a');
+  a.href=url; a.download=o.filename; a.rel='noopener'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){URL.revokeObjectURL(url);},60000); return Promise.resolve();
+}};
+var dlP=IN_CLAUDE?window.claude.use('downloads').catch(function(){return null;}):Promise.resolve(webDl);
 dlP.then(function(dl){ if(dl) $('pdf').style.display=''; });
 $('pdf').onclick=function(){
   var p=cur, btn=this, msg=$('pdfmsg'); if(!p) return;
@@ -36,7 +44,7 @@ $('pdf').onclick=function(){
   p.ccName=p.cc?regionName(p.cc):'';
   Promise.all([dlP,PDFX.make(p,cache[k].body)]).then(function(r){
     if(!r[0]) throw {message:'downloads are not available in this view'};
-    msg.textContent='Confirm the download…';
+    msg.textContent=IN_CLAUDE?'Confirm the download…':'Saving…';
     return r[0].save({filename:'sundial-'+(p.name.normalize('NFD').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'').toLowerCase()||'place')+'.pdf',data:r[1]});
   }).then(function(){msg.textContent='Saved. Print at 100% (actual size).';},function(e){
     msg.textContent=(e&&e.code==='declined')?'Download cancelled.':(e&&e.code==='rate_limited')?'A download prompt is already open — try again in a moment.':'Couldn’t make the PDF: '+((e&&e.message)||'error');
@@ -57,12 +65,10 @@ function setPlace(p,save){
 }
 var samplerP=null;
 function sampler(){ if(!samplerP){ samplerP=(window.claude&&window.claude.use)?window.claude.use('sample').catch(function(){return null;}):Promise.resolve(null);} return samplerP; }
-function tKey(p){return 'sundial-temps:'+p.lat.toFixed(2)+','+p.lng.toFixed(2);}
+function tKey(p){return (IN_CLAUDE?'sundial-temps:':'sundial-temps-era5:')+p.lat.toFixed(2)+','+p.lng.toFixed(2);}
 function applyTemps(p,t,src){ p.temps=t; p.tsrc=src; p.tstate='ok'; delete cache[placeKey(p)]; if(cur===p){info();draw();} }
-function getTemps(p,retry){
-  try{var c=JSON.parse(localStorage.getItem(tKey(p))||'null'); if(c&&c.t&&c.t.length===12){applyTemps(p,c.t,c.src);return;}}catch(e){}
-  p.tstate='loading'; if(cur===p) info();
-  sampler().then(function(s){
+function claudeTemps(p){
+  return sampler().then(function(s){
     if(!s) throw {message:'not available in this view'};
     var where=p.name+(p.cc?', '+regionName(p.cc):'')+' (lat '+p.lat.toFixed(3)+', lon '+p.lng.toFixed(3)+')';
     var prompt='You are a climatology reference. For the location '+where+', give the long-term average (climate normal, ideally 1991-2020) MEAN daily air temperature for each month, January to December, in degrees Celsius, one decimal. '+
@@ -72,12 +78,30 @@ function getTemps(p,retry){
   }).then(function(v){
     var t=v&&v.temps;
     if(!Array.isArray(t)||t.length!==12||t.some(function(x){return typeof x!=='number'||!isFinite(x)||x<-60||x>50;})) throw {message:'unexpected answer'};
-    t=t.map(function(x){return Math.round(x*10)/10;});
-    var src='Claude estimate'+(v.basis?' based on '+String(v.basis).slice(0,80):'')+' — approximate';
-    try{localStorage.setItem(tKey(p),JSON.stringify({t:t,src:src}));}catch(e){}
-    applyTemps(p,t,src);
+    return {t:t.map(function(x){return Math.round(x*10)/10;}), src:'Claude estimate'+(v.basis?' based on '+String(v.basis).slice(0,80):'')+' — approximate'};
+  });
+}
+// Web app: 1991–2020 monthly means of daily mean temperature from the ERA5 reanalysis (Open-Meteo, free, no key)
+function era5Temps(p){
+  var u='https://archive-api.open-meteo.com/v1/archive?latitude='+p.lat.toFixed(3)+'&longitude='+p.lng.toFixed(3)+
+    '&start_date=1991-01-01&end_date=2020-12-31&daily=temperature_2m_mean&timezone=GMT';
+  return fetch(u).then(function(r){ if(!r.ok) throw {message:'climate service error '+r.status}; return r.json(); }).then(function(d){
+    var tm=d&&d.daily&&d.daily.time, v=d&&d.daily&&d.daily.temperature_2m_mean;
+    if(!Array.isArray(tm)||!Array.isArray(v)||tm.length!==v.length) throw {message:'unexpected climate data'};
+    var sum=[0,0,0,0,0,0,0,0,0,0,0,0], n=sum.slice();
+    for(var i=0;i<tm.length;i++){ if(typeof v[i]!=='number'||!isFinite(v[i])) continue; var m=+String(tm[i]).substr(5,2)-1; if(m>=0&&m<12){sum[m]+=v[i]; n[m]++;} }
+    if(n.some(function(c){return c<300;})) throw {message:'not enough climate data for this place'};
+    return {t:sum.map(function(x,i){return Math.round(x/n[i]*10)/10;}), src:'ERA5 reanalysis 1991–2020 via Open-Meteo'};
+  });
+}
+function getTemps(p,retry){
+  try{var c=JSON.parse(localStorage.getItem(tKey(p))||'null'); if(c&&c.t&&c.t.length===12){applyTemps(p,c.t,c.src);return;}}catch(e){}
+  p.tstate='loading'; if(cur===p) info();
+  (IN_CLAUDE?claudeTemps(p):era5Temps(p)).then(function(r){
+    try{localStorage.setItem(tKey(p),JSON.stringify({t:r.t,src:r.src}));}catch(e){}
+    applyTemps(p,r.t,r.src);
   }).catch(function(err){
-    p.tstate='error'; p.terr=(err&&err.code==='not_granted')?'permission not given':(err&&err.code==='rate_limited')?'too many requests, wait a moment':((err&&err.message)||'lookup failed').slice(0,60);
+    p.tstate='error'; p.terr=(err instanceof TypeError)?'offline or climate service unreachable':(err&&err.code==='not_granted')?'permission not given':(err&&err.code==='rate_limited')?'too many requests, wait a moment':((err&&err.message)||'lookup failed').slice(0,60);
     if(cur===p) info();
   });
 }

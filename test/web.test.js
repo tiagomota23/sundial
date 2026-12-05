@@ -325,7 +325,8 @@ async function compassAid(browser, url) {
 async function followCompass(browser, url) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
   await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
-  await ctx.addInitScript(() => { delete window.DeviceOrientationEvent.requestPermission; });
+  // a working Screen Wake Lock (as on current phones) must not freeze the dial
+  await ctx.addInitScript(() => { delete window.DeviceOrientationEvent.requestPermission; Object.defineProperty(navigator, 'wakeLock', { value: { request: () => Promise.resolve({ release: () => Promise.resolve() }) }, configurable: true }); });
   const page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.clock.setFixedTime(new Date('2026-12-05T15:34:00Z'));
   await page.goto(url); await page.waitForSelector('#d #dialbody path'); await page.click('#scrbtn');
@@ -348,13 +349,13 @@ async function followCompass(browser, url) {
   check('follow: labels stay upright', g.tilted === 0);
   check('follow: arc arrow still guides (40° off → 280° arc, not green)', Math.abs(g.sweep - 280) < 0.5 && g.turn === 'cw' && !g.green);
   check('box: no ✕ before the phone has been aligned', !(await page.isVisible('#scrnx')));
-  check('follow: Follow compass on, Lock and note shown', await page.getAttribute('#scrfollow', 'aria-checked') === 'true' && await page.isVisible('#scrlock') && /exactly the north half/.test(await page.textContent('#scrfnote')));
-  await page.click('#scrlock');
+  check('follow: Dial option box shows Follow | Hold, Follow selected', await page.evaluate(() => document.getElementById('scrmfollow').classList.contains('on') && !document.getElementById('scrmhold').classList.contains('on')) && /exactly the north half/.test(await page.textContent('#scrfnote')));
+  await page.click('#scrmhold');
   for (let i = 0; i < 25; i++) await atDiff(10);
   await settle(); g = await geo();
-  check('follow: Lock freezes the rotation', Math.abs(g.rot - 40) < 0.5 && await page.getAttribute('#scrlock', 'aria-pressed') === 'true', `rotation ${g.rot}`);
-  await page.click('#scrlock'); await atDiff(10); await settle(); g = await geo();
-  check('follow: Unlock resumes following', Math.abs(g.rot - 10) < 0.6, `rotation ${g.rot}`);
+  check('follow: Hold keeps the rotation', Math.abs(g.rot - 40) < 0.5 && await page.getAttribute('#scrmhold', 'aria-pressed') === 'true', `rotation ${g.rot}`);
+  await page.click('#scrmfollow'); await atDiff(10); await settle(); g = await geo();
+  check('follow: Follow resumes', Math.abs(g.rot - 10) < 0.6, `rotation ${g.rot}`);
   for (let i = 0; i < 25; i++) await atDiff(0);
   await settle(); g = await geo();
   check('follow: at the ideal alignment rotation ≈ 0 and the box is green', Math.abs(g.rot) < 0.6 && g.green, `rotation ${g.rot}`);
@@ -363,10 +364,7 @@ async function followCompass(browser, url) {
   check('box: ✕ closes the box, a "Show box" chip stays (green while aligned)', await page.isHidden('#scrn') && await page.isVisible('#scrnopen') && await page.evaluate(() => document.getElementById('scrnopen').classList.contains('green')));
   await page.click('#scrnopen');
   check('box: "Show box" brings it back', await page.isVisible('#scrn') && await page.isHidden('#scrnopen'));
-  await page.click('#scrfollow'); for (let i = 0; i < 25; i++) await atDiff(30);
-  await settle(); g = await geo();
-  check('follow: Follow off → fixed layout (no rotation, N to the right)', Math.abs(g.rot) < 0.05 && Math.abs(g.north - 90) < 0.5 && Math.abs(g.sweep - 300) < 1 && !(await page.isVisible('#scrlock')), JSON.stringify({ rot: g.rot, north: g.north, sweep: g.sweep, lock: await page.isVisible('#scrlock') }));
-  await page.click('#scrfollow'); for (let i = 0; i < 25; i++) await atDiff(30);
+  for (let i = 0; i < 25; i++) await atDiff(30);
   await settle();
   await page.evaluate(() => window.dispatchEvent(new Event('compassneedscalibration')));
   for (let i = 0; i < 25; i++) await atDiff(-20);

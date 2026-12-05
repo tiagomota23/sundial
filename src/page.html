@@ -52,7 +52,13 @@ svg{width:100%;height:auto;display:block}
 .scr-sw .knb{position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:left .15s}
 .scr-sw[aria-checked="true"] .trk{background:#1d7a33}
 .scr-sw[aria-checked="true"] .knb{left:14px}
-#scrlock[aria-pressed="true"]{background:#1d1b17;color:#fff}
+.scr-lbl{font-size:12px}
+.scr-seg{display:flex;border:1px solid #1d1b17;border-radius:999px;overflow:hidden}
+.scr .scr-seg button{border:none;border-radius:0;padding:5px 12px}
+.scr .scr-seg button.on{background:#1d1b17;color:#fff}
+.scr-n.green .scr-seg{border-color:#fff}
+.scr-n.green .scr-seg button.on{background:#fff;color:#1d7a33}
+.scr-n.green .scr-seg button:not(.on){background:transparent;color:#fff}
 .scr-n.green{background:#1d7a33;border:3px solid #0f5221;color:#fff}
 .scr-n.green .scr-aid.ok{color:#fff;font-size:24px}
 .scr-n.green .scr-aid.ok .scr-arrow{font-size:34px}
@@ -135,8 +141,7 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
     <div id="scrloc" class="scr-loc" hidden></div>
     <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow" aria-hidden="true"></span> <span id="scrturn"></span> <span id="scracc" class="scr-acc"></span></div>
     <div id="scrfrow" class="scr-frow" hidden>
-      <button id="scrfollow" class="scr-sw" role="switch" aria-checked="true"><span class="trk"><span class="knb"></span></span>Follow compass</button>
-      <button id="scrlock" aria-pressed="false">🔓 Lock dial</button>
+      <span class="scr-lbl">Dial</span><div class="scr-seg" role="group" aria-label="Dial"><button id="scrmfollow" class="on" aria-pressed="true">Follow</button><button id="scrmhold" aria-pressed="false">Hold</button></div>
       <div id="scrfnote" class="scr-fnote">The dial follows the compass. Turn the phone until the box turns green: then the screen shows exactly the north half.</div>
     </div>
     <div id="scrcal" class="scr-cal" hidden>Compass needs calibrating: move the phone in a figure-8 away from metal and magnets (remove MagSafe cases).</div>

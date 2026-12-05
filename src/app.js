@@ -215,7 +215,7 @@ function scrDraw(){
   // keep every label upright on the screen
   SCR.labels=Array.prototype.map.call(svg.querySelectorAll('#scrdial text'),function(t){return [t,t.getAttribute('x'),t.getAttribute('y')];});
   SCR.baseRot=L.rot; scrApplyRot();
-  $('scrfnote').textContent='The dial follows the compass. Turn the phone until the box turns green: the screen then shows exactly the '+L.edge+' half.';
+  $('scrfnote').textContent='Follow: the dial turns with the compass. Hold: it keeps its current rotation. Turn the phone until the box turns green: the screen then shows exactly the '+L.edge+' half.';
   var d=p.decl;
   $('scrnt').innerHTML='<b>true '+L.half+' '+L.arrow+'</b> point the '+L.edgeName+' '+L.edge+(d!=null?'<br><small>compass: true '+L.half+' is '+Math.abs(d).toFixed(1)+'° '+((L.half==='N')===(d>=0)?'W':'E')+' of magnetic '+L.half+'</small>':'');
   var hidden=cache[key].rings.filter(function(r){return p.lat>=0?r.dec>p.lat:r.dec<p.lat;}).map(function(r){return r.name;});
@@ -240,19 +240,19 @@ function scrRotTo(t,force){
   SCR.anim=requestAnimationFrame(step);
 }
 function scrFollowUI(){
-  $('scrfollow').setAttribute('aria-checked',SCR.follow?'true':'false');
-  $('scrlock').setAttribute('aria-pressed',SCR.lock?'true':'false'); $('scrlock').textContent=SCR.lock?'🔒 Dial locked (tap to unlock)':'🔓 Lock dial';
-  $('scrlock').hidden=!SCR.follow; $('scrfnote').hidden=!SCR.follow;
+  $('scrmfollow').classList.toggle('on',!SCR.hold); $('scrmhold').classList.toggle('on',SCR.hold);
+  $('scrmfollow').setAttribute('aria-pressed',SCR.hold?'false':'true'); $('scrmhold').setAttribute('aria-pressed',SCR.hold?'true':'false');
 }
 $('scrnx').onclick=function(){ $('scrn').hidden=true; $('scrnopen').hidden=false; };
 $('scrnopen').onclick=function(){ $('scrn').hidden=false; $('scrnopen').hidden=true; };
-$('scrfollow').onclick=function(){ SCR.follow=!SCR.follow; SCR.lock=false; if(!SCR.follow) scrRotTo(0,true); scrFollowUI(); };
-$('scrlock').onclick=function(){ SCR.lock=!SCR.lock; scrFollowUI(); };
+// Dial: Follow (turns with the compass) | Hold (keeps the current rotation)
+$('scrmfollow').onclick=function(){ SCR.hold=false; scrFollowUI(); };
+$('scrmhold').onclick=function(){ SCR.hold=true; scrFollowUI(); };
 function scrOpen(){
   if(!cur) return; SCR.open=true; $('scr').hidden=false; document.documentElement.style.overflow='hidden';
   try{history.pushState({scr:1},'');}catch(e){}
   var el=$('scr'); try{var fs=el.requestFullscreen||el.webkitRequestFullscreen; if(fs){var r=fs.call(el); if(r&&r.catch) r.catch(function(){});}}catch(e){}
-  SCR.rot=0; SCR.rotTarget=0; SCR.follow=true; SCR.lock=false; if(SCR.anim){cancelAnimationFrame(SCR.anim); SCR.anim=null;}
+  SCR.rot=0; SCR.rotTarget=0; SCR.hold=false; if(SCR.anim){cancelAnimationFrame(SCR.anim); SCR.anim=null;}
   $('scrfrow').hidden=true; scrFollowUI();
   SCR.wasAligned=false; $('scrnx').hidden=true; $('scrn').hidden=false; $('scrnopen').hidden=true; $('scrnopen').classList.remove('green');
   scrWake(); scrDraw(); compStart(false); viewSeg(); scrLocate();
@@ -276,11 +276,11 @@ function scrLocate(){
 function scrClose(fromPop){
   if(!SCR.open) return; SCR.open=false; $('scr').hidden=true; document.documentElement.style.overflow='';
   try{if(document.fullscreenElement&&document.exitFullscreen) document.exitFullscreen().catch(function(){});}catch(e){}
-  try{if(SCR.lock) SCR.lock.release().catch(function(){});}catch(e){} SCR.lock=null;
+  try{if(SCR.wake) SCR.wake.release().catch(function(){});}catch(e){} SCR.wake=null;
   compStop(); viewSeg();
   if(!fromPop){try{if(history.state&&history.state.scr) history.back();}catch(e){}}
 }
-function scrWake(){try{if(navigator.wakeLock&&navigator.wakeLock.request) navigator.wakeLock.request('screen').then(function(l){SCR.lock=l;},function(){});}catch(e){}}
+function scrWake(){try{if(navigator.wakeLock&&navigator.wakeLock.request) navigator.wakeLock.request('screen').then(function(l){SCR.wake=l;},function(){});}catch(e){}}
 document.addEventListener('visibilitychange',function(){if(SCR.open&&document.visibilityState==='visible') scrWake();});
 window.addEventListener('popstate',function(){if(SCR.open) scrClose(true);});
 window.addEventListener('resize',function(){if(SCR.open) scrDraw();});
@@ -349,7 +349,7 @@ function compReading(mag,beta,gamma,acc){
   aid.dataset.diff=diff.toFixed(2); aid.dataset.heading=h.toFixed(2); aid.dataset.target=String(L.target);
   $('scrfrow').hidden=false;
   var flat=!(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15));
-  if(SCR.follow&&!SCR.lock&&!cal&&flat) scrRotTo(diff);   // calibration flagged or tilted: hold the last good rotation
+  if(!SCR.hold&&!cal&&flat) scrRotTo(diff);   // calibration flagged or tilted: hold the last good rotation
   if(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15)){SCR.aligned=false; $('scrn').classList.remove('green'); aid.classList.remove('ok'); $('scrarrow').textContent='▭'; $('scrturn').textContent='lay the phone flat'; aid.setAttribute('aria-label','lay the phone flat'); return;}
   // aligned: enter within ±2°, leave beyond ±3° (no flicker at the edge); the whole box turns green
   var ok=Math.abs(diff)<=(SCR.aligned?3:2); SCR.aligned=ok&&!cal; aid.classList.toggle('ok',SCR.aligned); $('scrn').classList.toggle('green',SCR.aligned); $('scrnopen').classList.toggle('green',SCR.aligned);

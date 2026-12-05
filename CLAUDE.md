@@ -1,0 +1,31 @@
+# Sundial — working rules
+
+## The published artifact must always match `main`
+
+The page is published as a Claude artifact: https://claude.ai/artifact/GNY1Ac3rn57vBxq17dbfFP (slug `GNY1Ac3rn57vBxq17dbfFP`, title "Sundial · 20 cm").
+
+After **every** change that affects `dist/index.html`, in the same session, without waiting to be asked:
+
+1. `npm run build` and `npm test`. Do not publish while any test fails.
+2. Commit and push to `main`.
+3. Publish `dist/index.html` to the artifact with `publish_files` (slug above, `as: index.html`, `base_version` from `get_artifact`). Publish the whole built file. Never patch the artifact with `edit_version`, which makes it drift from the build.
+4. Check the published file: `list_files` must show the same sha256 as `sha256sum dist/index.html`.
+5. Tell the user the new artifact version and the commit it matches.
+
+If publishing fails, say so plainly. The artifact is then out of date until it is fixed.
+
+## Ask before changing how the dial looks or reads
+
+Labels, colours, geometry, line styles and band order are the user's call. Propose the change first; don't just make it.
+
+## Never show the clock time
+
+The page must never display the current time. The user reads it from the dial.
+
+## Single file
+
+`dist/index.html` stays self-contained. The only runtime fetches allowed are the PDF libraries from cdn.jsdelivr.net.
+
+## Independent project
+
+This repo is independent of the user's other projects. Don't put its files in other repos or folders.

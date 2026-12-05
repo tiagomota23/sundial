@@ -222,7 +222,7 @@ async function compassAid(browser, url) {
     return { ctx, page, errors };
   };
   const fire = (page, type, props) => page.evaluate(([type, props]) => { const e = new Event(type); for (const k in props) Object.defineProperty(e, k, { value: props[k] }); window.dispatchEvent(e); }, [type, props]);
-  const state = page => page.evaluate(() => { const a = document.getElementById('scraid'); return { shown: !a.hidden, text: (() => { const ar = document.getElementById('scrarrow'), sv = ar.querySelector('svg'); return (sv ? (sv.dataset.dir === 'cw' ? '↻' : '↺') : ar.textContent) + ' ' + document.getElementById('scrturn').textContent; })(), sweep: (() => { const sv = document.querySelector('#scrarrow svg'); return sv ? +sv.dataset.sweep : null; })(), cal: !document.getElementById('scrcal').hidden && a.classList.contains('cal'), acc: document.getElementById('scracc').textContent, diag: document.getElementById('scrdiag').textContent, ok: a.classList.contains('ok'), diff: +a.dataset.diff, head: +a.dataset.heading }; });
+  const state = page => page.evaluate(() => { const a = document.getElementById('scraid'); return { shown: !a.hidden, text: (() => { const ar = document.getElementById('scrarrow'), sv = ar.querySelector('svg'); return (sv ? (sv.dataset.dir === 'full' ? '◯' : sv.dataset.dir === 'cw' ? '↻' : '↺') : ar.textContent) + ' ' + document.getElementById('scrturn').textContent; })(), sweep: (() => { const sv = document.querySelector('#scrarrow svg'); return sv ? +sv.dataset.sweep : null; })(), cal: !document.getElementById('scrcal').hidden && a.classList.contains('cal'), acc: document.getElementById('scracc').textContent, diag: document.getElementById('scrdiag').textContent, ok: a.classList.contains('ok'), diff: +a.dataset.diff, head: +a.dataset.heading }; });
   const reopen = async page => { await page.click('#scrx'); await page.click('#scrbtn'); };
 
   // Android: absolute alpha, heading = 360 − alpha
@@ -245,7 +245,7 @@ async function compassAid(browser, url) {
   await reopen(page);
   await fire(page, 'deviceorientationabsolute', { alpha: (360 - (270 - decl)) % 360, beta: 2, gamma: -3, absolute: true });
   st = await state(page);
-  check('compass: "aligned" at the target heading', st.ok && st.text === '✓ aligned', st.text);
+  check('compass: "aligned" at the target heading', st.ok && st.text === '◯ aligned', st.text);
   await fire(page, 'deviceorientationabsolute', { alpha: (360 - (270 - decl)) % 360, beta: 35, gamma: 0, absolute: true });
   st = await state(page);
   check('compass: "lay the phone flat" when tilted', st.text === '▭ lay the phone flat' && !st.ok, st.text);
@@ -255,10 +255,10 @@ async function compassAid(browser, url) {
   await reopen(page);
   await fire(page, 'deviceorientationabsolute', { alpha: (360 - (250 - decl)) % 360, beta: 0, gamma: 0, absolute: true });   // 20° off
   const small = await state(page);
-  check('compass: arc arrow sweep follows the deviation (90° vs 20°)', big.sweep === 90 && small.sweep === 20 && big.text === '↻ 90°' && small.text === '↻ 20°', `${big.sweep} / ${small.sweep}`);
+  check('compass: arc grows towards alignment (90° off → 180° arc, 20° off → 320° arc)', Math.abs(big.sweep - 180) < 0.5 && Math.abs(small.sweep - 320) < 0.5 && big.text === '↻ 90°' && small.text === '↻ 20°', `${big.sweep} / ${small.sweep}`);
   await reopen(page);
   await fire(page, 'deviceorientationabsolute', { alpha: (360 - (269 - decl)) % 360, beta: 0, gamma: 0, absolute: true });
-  check('compass: within ±2° the arc becomes ✓ aligned', (await state(page)).text === '✓ aligned');
+  check('compass: within ±2° the arc closes into a full circle, aligned', (await state(page)).text === '◯ aligned');
   const green = () => page.evaluate(() => { const b = document.getElementById('scrn'); return b.classList.contains('green') && getComputedStyle(b).backgroundColor === 'rgb(29, 122, 51)'; });
   check('compass: whole box green when aligned', await green());
   for (let i = 0; i < 25; i++) await fire(page, 'deviceorientationabsolute', { alpha: (360 - (267.5 - decl)) % 360, beta: 0, gamma: 0, absolute: true });
@@ -294,7 +294,7 @@ async function compassAid(browser, url) {
     await fire(pg, 'deviceorientationabsolute', { alpha: (360 - (dev - decl) + 720) % 360, beta: 0, gamma: 0, absolute: true });
     let s1 = await state(pg);
     const tgt = await pg.evaluate(() => document.getElementById('scraid').dataset.target);
-    check(`compass, landscape (angle ${ang}): target is screen-top north, aligned`, tgt === '0' && s1.ok && s1.text === '✓ aligned', `${s1.text}, target ${tgt}`);
+    check(`compass, landscape (angle ${ang}): target is screen-top north, aligned`, tgt === '0' && s1.ok && s1.text === '◯ aligned', `${s1.text}, target ${tgt}`);
     await pg.click('#scrx'); await pg.click('#scrbtn');
     await fire(pg, 'deviceorientationabsolute', { alpha: (360 - (dev + 10 - decl) + 720) % 360, beta: 0, gamma: 0, absolute: true });
     s1 = await state(pg);
@@ -346,7 +346,7 @@ async function followCompass(browser, url) {
   check('follow: dial turns by the deviation (+40° clockwise on screen)', Math.abs(g.rot - 40) < 0.5 && Math.abs(g.north - 130) < 0.5, `rotation ${g.rot}, N at ${g.north.toFixed(1)}° on screen`);
   check('follow: stick point stays at the left-edge midpoint', Math.abs(g.c[0]) < 0.5 && Math.abs(g.c[1] - g.H / 2) < 0.5);
   check('follow: labels stay upright', g.tilted === 0);
-  check('follow: arc arrow still guides (40°, not green)', g.sweep === 40 && g.turn === 'cw' && !g.green);
+  check('follow: arc arrow still guides (40° off → 280° arc, not green)', Math.abs(g.sweep - 280) < 0.5 && g.turn === 'cw' && !g.green);
   check('box: no ✕ before the phone has been aligned', !(await page.isVisible('#scrnx')));
   check('follow: Follow compass on, Lock and note shown', await page.getAttribute('#scrfollow', 'aria-checked') === 'true' && await page.isVisible('#scrlock') && /exactly the north half/.test(await page.textContent('#scrfnote')));
   await page.click('#scrlock');
@@ -365,7 +365,7 @@ async function followCompass(browser, url) {
   check('box: "Show box" brings it back', await page.isVisible('#scrn') && await page.isHidden('#scrnopen'));
   await page.click('#scrfollow'); for (let i = 0; i < 25; i++) await atDiff(30);
   await settle(); g = await geo();
-  check('follow: Follow off → fixed layout (no rotation, N to the right)', Math.abs(g.rot) < 0.05 && Math.abs(g.north - 90) < 0.5 && Math.abs(g.sweep - 30) < 0.5 && !(await page.isVisible('#scrlock')), JSON.stringify({ rot: g.rot, north: g.north, sweep: g.sweep, lock: await page.isVisible('#scrlock') }));
+  check('follow: Follow off → fixed layout (no rotation, N to the right)', Math.abs(g.rot) < 0.05 && Math.abs(g.north - 90) < 0.5 && Math.abs(g.sweep - 300) < 1 && !(await page.isVisible('#scrlock')), JSON.stringify({ rot: g.rot, north: g.north, sweep: g.sweep, lock: await page.isVisible('#scrlock') }));
   await page.click('#scrfollow'); for (let i = 0; i < 25; i++) await atDiff(30);
   await settle();
   await page.evaluate(() => window.dispatchEvent(new Event('compassneedscalibration')));
@@ -395,12 +395,13 @@ async function arrowDirection(browser, url) {
       const got = await page.evaluate(() => {
         const line = document.getElementById('scrarcline').getAttribute('d').match(/[-\d.]+/g).map(Number), head = document.getElementById('scrarchead').getAttribute('d').match(/[-\d.]+/g).map(Number);
         const c = 28, ang = (x, y) => Math.atan2(y - c, x - c) * 180 / Math.PI;   // SVG angle, grows clockwise on screen
-        const start = ang(line[0], line[1]), end = ang(line[line.length - 2], line[line.length - 1]), tip = ang(head[0], head[1]);
+        const end = ang(line[line.length - 2], line[line.length - 1]), tip = ang(head[0], head[1]);
         const d = (a, b) => ((b - a) % 360 + 540) % 360 - 180;
-        return { dir: document.getElementById('scrarc').dataset.dir, travel: Math.sign(d(start, end)), head: Math.sign(d(end, tip)) };
+        const sweepFlag = line[line.length - 3];   // SVG arc sweep-flag: 1 = drawn clockwise on screen
+        return { dir: document.getElementById('scrarc').dataset.dir, travel: sweepFlag === 1 ? 1 : -1, head: Math.sign(d(end, tip)), wide: document.getElementById('scrphone').dataset.wide === '1' };
       });
       const cw = want === 'cw' ? 1 : -1;
-      check(`arrow: ${vp.width > vp.height ? 'landscape' : 'portrait'}, screen top at ${top}° → ${want === 'cw' ? 'clockwise' : 'anticlockwise'} on screen, head leading`, got.dir === want && got.travel === cw && got.head === cw, JSON.stringify(got));
+      check(`arrow: ${vp.width > vp.height ? 'landscape' : 'portrait'}, screen top at ${top}° → ${want === 'cw' ? 'clockwise' : 'anticlockwise'} on screen, head leading`, got.dir === want && got.travel === cw && got.head === cw && got.wide === (vp.width > vp.height), JSON.stringify(got));
       await page.click('#scrx');
     }
     await ctx.close();

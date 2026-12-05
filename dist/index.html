@@ -36,10 +36,24 @@ svg{width:100%;height:auto;display:block}
 .scr-aid[hidden],.scr [hidden]{display:none}
 .scr-aid{font-size:15px;font-weight:bold;display:flex;align-items:center;gap:6px}
 .scr-aid.ok{color:#1d7a33}
-.scr-arrow{display:inline-block;font-size:22px;transition:transform .15s}
+.scr-arrow{display:inline-block;font-size:28px;line-height:1}
 .scr-warn{color:#5a5345;font-size:9.5px}
-.sel{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--soft)}
-.sel select{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 10px;font:inherit;font-size:13px}
+.seg{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:var(--card)}
+.bar .seg button{all:unset;cursor:pointer;font-size:13px;padding:7px 12px;color:var(--soft)}
+.bar .seg button.on{background:var(--acc);color:#fff}
+.bar .sw{display:inline-flex;align-items:center;gap:7px}
+.trk{width:28px;height:16px;border-radius:999px;background:var(--line);position:relative;flex:none;transition:background .15s}
+.knb{position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:left .15s}
+.sw[aria-checked="true"] .trk{background:var(--acc)}
+.sw[aria-checked="true"] .knb{left:14px}
+.bottom{margin:14px 0 4px}
+.bottom button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 13px;font:inherit;font-size:13px;color:var(--soft);cursor:pointer}
+.cfgrow{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0;font-size:14px}
+.cfgrow select{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:6px 10px;font:inherit;font-size:14px}
+.cfgsum{font-size:13px;color:var(--soft);margin:6px 0 10px}
+.cfgdone{text-align:right}
+.cfgdone button,.sheet .x{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;color:var(--soft);cursor:pointer}
+.sheet .x{all:unset;cursor:pointer;font-size:18px;color:var(--mute);padding:2px 6px}
 .coordbox{display:none;gap:8px;margin:4px 0 8px}
 .coordbox input{flex:1;font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 .info,.now{background:var(--card);border-radius:12px;padding:10px 14px;font-size:13.5px;line-height:1.55;margin:8px 0}
@@ -72,13 +86,10 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
 <div id="results"></div>
 <div class="bar">
   <button id="geo">📍 Use my location</button>
-  <button id="circ">◯ Hide circle</button>
-  <button id="scrbtn">📱 Screen dial</button>
-  <label class="sel">Inner month <select id="inner"></select></label>
-  <label class="sel">Order <select id="dir"><option value="inc">increasing</option><option value="dec">decreasing</option></select></label>
-  <button id="pdf" style="display:none">⬇ Download PDF</button>
+  <div class="seg" role="group" aria-label="View"><button id="dialbtn" class="on">Dial</button><button id="scrbtn">📱 Screen</button></div>
+  <button id="circ" class="sw" role="switch" aria-checked="true"><span class="trk"><span class="knb"></span></span>Reading circle</button>
+  <button id="cfg">⚙︎ Month order</button>
 </div>
-<div id="pdfmsg"></div>
 
 <svg id="d" viewBox="-102 -102 204 204"></svg>
 <div class="now" id="now"></div>
@@ -88,19 +99,27 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
 <li>Read where the shadow crosses today's position in your month band (the 1st is <span id="first">innermost</span>). Numbers are local clock time; * = summer time.</li>
 <li>On the days the clocks change, the month's numbers can be 1 h off until the next month starts.</li>
 </ul>
+<div class="bottom"><button id="pdf" style="display:none">⬇ Download PDF</button><div id="pdfmsg"></div></div>
 </main>
 <div class="scr" id="scr" hidden role="dialog" aria-label="Screen dial">
   <svg id="scrsvg" xmlns="http://www.w3.org/2000/svg"></svg>
   <button id="scrx" class="scr-x" aria-label="Exit screen dial">✕ Exit</button>
   <div class="scr-n" id="scrn">
     <div id="scrnt"><b>true N →</b> point the right edge north</div>
-    <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow">➜</span> <span id="scrturn"></span></div>
+    <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow" aria-hidden="true">↻</span> <span id="scrturn"></span></div>
     <button id="scrcomp" hidden>🧭 Use phone compass</button>
     <div id="scrnote" hidden></div>
     <div class="scr-warn">Phone compasses can be off by several degrees; metal (including a metal stick) and magnets disturb them. Check at solar noon: the shadow should lie on the red noon line.</div>
   </div>
   <button id="scrsh" class="scr-sh">Show computed shadow</button>
 </div>
+<div class="ov" id="cfgov"><div class="sheet" role="dialog" aria-label="Month order">
+  <div class="sh-h"><b>⚙︎ Month order</b><button id="cfgx" class="x" aria-label="Close">✕</button></div>
+  <div class="cfgrow"><label for="inner">Inner month (by the stick)</label><select id="inner"></select></div>
+  <div class="cfgrow"><label for="dir">Order outward</label><select id="dir"><option value="inc">increasing</option><option value="dec">decreasing</option></select></div>
+  <div class="cfgsum" id="cfgsum"></div>
+  <div class="cfgdone"><button id="cfgok">Done</button></div>
+</div></div>
 <div class="ov" id="locov"><div class="sheet" role="dialog" aria-label="Use my location">
   <div class="sh-h"><b>📍 Use my location</b><button id="locx" aria-label="Close">✕</button></div>
   <div id="geomsg"></div>
@@ -469,7 +488,7 @@ $('pdf').onclick=function(){
   }).then(function(){btn.disabled=false;});
 };
 function showCircle(){try{return localStorage.getItem('sundial-circle')!=='off';}catch(e){return true;}}
-function circleBtn(){$('circ').textContent=showCircle()?'◯ Hide circle':'◯ Show circle';}
+function circleBtn(){$('circ').setAttribute('aria-checked',showCircle()?'true':'false');}
 $('circ').onclick=function(){try{localStorage.setItem('sundial-circle',showCircle()?'off':'on');}catch(e){} circleBtn(); if(cur) draw();};
 circleBtn();
 // month order: inner month (0–11) and direction (+1 increasing outward, −1 decreasing); default Jan, increasing
@@ -479,6 +498,7 @@ function orderUI(){
   $('inner').value=String(ORD.inner); $('dir').value=ORD.dir>0?'inc':'dec';
   var t=SunDial.orderText(YEAR,ORD);
   $('ordtxt').textContent=t.centre+' at the centre → '+t.rim+' at the rim';
+  $('cfgsum').textContent=t.centre+' by the stick → '+t.rim+' at the rim.';
   $('first').textContent=t.first;
 }
 function setOrder(){
@@ -488,6 +508,11 @@ function setOrder(){
 }
 $('inner').innerHTML=SunDial.MONTHS.map(function(n,i){return '<option value="'+i+'">'+n+'</option>';}).join('');
 $('inner').onchange=setOrder; $('dir').onchange=setOrder; orderUI();
+function cfgClose(){$('cfgov').classList.remove('open');}
+$('cfg').onclick=function(){$('cfgov').classList.add('open');};
+$('cfgx').onclick=cfgClose; $('cfgok').onclick=cfgClose;
+$('cfgov').addEventListener('click',function(e){if(e.target===this) cfgClose();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape') cfgClose();});
 function dialFor(p){var k=placeKey(p); if(!cache[k]) cache[k]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick,inner:ORD.inner,dir:ORD.dir}); return cache[k];}
 function placeKey(p){return p.name+'|'+p.lat.toFixed(3)+'|'+p.lng.toFixed(3)+'|'+ORD.inner+'|'+ORD.dir;}
 function setPlace(p,save){
@@ -635,13 +660,13 @@ function scrOpen(){
   if(!cur) return; SCR.open=true; $('scr').hidden=false; document.documentElement.style.overflow='hidden';
   try{history.pushState({scr:1},'');}catch(e){}
   var el=$('scr'); try{var fs=el.requestFullscreen||el.webkitRequestFullscreen; if(fs){var r=fs.call(el); if(r&&r.catch) r.catch(function(){});}}catch(e){}
-  scrWake(); scrDraw(); compStart(false);
+  scrWake(); scrDraw(); compStart(false); viewSeg();
 }
 function scrClose(fromPop){
   if(!SCR.open) return; SCR.open=false; $('scr').hidden=true; document.documentElement.style.overflow='';
   try{if(document.fullscreenElement&&document.exitFullscreen) document.exitFullscreen().catch(function(){});}catch(e){}
   try{if(SCR.lock) SCR.lock.release().catch(function(){});}catch(e){} SCR.lock=null;
-  compStop();
+  compStop(); viewSeg();
   if(!fromPop){try{if(history.state&&history.state.scr) history.back();}catch(e){}}
 }
 function scrWake(){try{if(navigator.wakeLock&&navigator.wakeLock.request) navigator.wakeLock.request('screen').then(function(l){SCR.lock=l;},function(){});}catch(e){}}
@@ -649,7 +674,8 @@ document.addEventListener('visibilitychange',function(){if(SCR.open&&document.vi
 window.addEventListener('popstate',function(){if(SCR.open) scrClose(true);});
 window.addEventListener('resize',function(){if(SCR.open) scrDraw();});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&SCR.open) scrClose(false);});
-$('scrbtn').onclick=scrOpen; $('scrx').onclick=function(){scrClose(false);};
+$('scrbtn').onclick=scrOpen; $('dialbtn').onclick=function(){scrClose(false);};
+function viewSeg(){$('dialbtn').classList.toggle('on',!SCR.open); $('scrbtn').classList.toggle('on',SCR.open);} $('scrx').onclick=function(){scrClose(false);};
 $('scrsh').onclick=function(){SCR.shadow=!SCR.shadow; scrDraw();};
 // ---- Compass aid: live "turn left/right" towards the layout's target heading (top of the phone pointing true W, or E)
 function compHandler(abs){
@@ -670,10 +696,11 @@ function compReading(mag,beta,gamma){
   var h=(Math.atan2(SCR.head.y,SCR.head.x)*180/Math.PI+360)%360, L=scrLayout(cur), top=(h+scrAngle())%360;
   var diff=((L.target-top)%360+540)%360-180;   // + = turn right (clockwise seen from above)
   var aid=$('scraid'); aid.hidden=false;
-  if(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15)){aid.classList.remove('ok'); $('scrturn').textContent='lay the phone flat'; $('scrarrow').style.visibility='hidden'; return;}
-  $('scrarrow').style.visibility=''; $('scrarrow').style.transform='rotate('+(L.dirA-90-diff).toFixed(1)+'deg)';
+  if(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15)){aid.classList.remove('ok'); $('scrarrow').textContent='▭'; $('scrturn').textContent='lay the phone flat'; aid.setAttribute('aria-label','lay the phone flat'); return;}
+  // rounded arrow: ↻ turn clockwise (right), ↺ turn anticlockwise (left), seen from above
   var ok=Math.abs(diff)<=2; aid.classList.toggle('ok',ok);
-  $('scrturn').textContent=ok?'aligned':('turn '+(diff>0?'right':'left')+' '+Math.round(Math.abs(diff))+'°');
+  $('scrarrow').textContent=ok?'✓':(diff>0?'↻':'↺'); $('scrturn').textContent=ok?'aligned':Math.round(Math.abs(diff))+'°';
+  aid.setAttribute('aria-label',ok?'aligned':('turn '+(diff>0?'clockwise':'anticlockwise')+' '+Math.round(Math.abs(diff))+' degrees')); aid.dataset.turn=ok?'ok':(diff>0?'cw':'ccw');
   aid.dataset.diff=diff.toFixed(2); aid.dataset.heading=h.toFixed(2); aid.dataset.target=String(L.target);
 }
 function compListen(){

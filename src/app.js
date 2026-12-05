@@ -51,7 +51,7 @@ $('pdf').onclick=function(){
   }).then(function(){btn.disabled=false;});
 };
 function showCircle(){try{return localStorage.getItem('sundial-circle')!=='off';}catch(e){return true;}}
-function circleBtn(){$('circ').textContent=showCircle()?'◯ Hide circle':'◯ Show circle';}
+function circleBtn(){$('circ').setAttribute('aria-checked',showCircle()?'true':'false');}
 $('circ').onclick=function(){try{localStorage.setItem('sundial-circle',showCircle()?'off':'on');}catch(e){} circleBtn(); if(cur) draw();};
 circleBtn();
 // month order: inner month (0–11) and direction (+1 increasing outward, −1 decreasing); default Jan, increasing
@@ -61,6 +61,7 @@ function orderUI(){
   $('inner').value=String(ORD.inner); $('dir').value=ORD.dir>0?'inc':'dec';
   var t=SunDial.orderText(YEAR,ORD);
   $('ordtxt').textContent=t.centre+' at the centre → '+t.rim+' at the rim';
+  $('cfgsum').textContent=t.centre+' by the stick → '+t.rim+' at the rim.';
   $('first').textContent=t.first;
 }
 function setOrder(){
@@ -70,6 +71,11 @@ function setOrder(){
 }
 $('inner').innerHTML=SunDial.MONTHS.map(function(n,i){return '<option value="'+i+'">'+n+'</option>';}).join('');
 $('inner').onchange=setOrder; $('dir').onchange=setOrder; orderUI();
+function cfgClose(){$('cfgov').classList.remove('open');}
+$('cfg').onclick=function(){$('cfgov').classList.add('open');};
+$('cfgx').onclick=cfgClose; $('cfgok').onclick=cfgClose;
+$('cfgov').addEventListener('click',function(e){if(e.target===this) cfgClose();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape') cfgClose();});
 function dialFor(p){var k=placeKey(p); if(!cache[k]) cache[k]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick,inner:ORD.inner,dir:ORD.dir}); return cache[k];}
 function placeKey(p){return p.name+'|'+p.lat.toFixed(3)+'|'+p.lng.toFixed(3)+'|'+ORD.inner+'|'+ORD.dir;}
 function setPlace(p,save){
@@ -217,13 +223,13 @@ function scrOpen(){
   if(!cur) return; SCR.open=true; $('scr').hidden=false; document.documentElement.style.overflow='hidden';
   try{history.pushState({scr:1},'');}catch(e){}
   var el=$('scr'); try{var fs=el.requestFullscreen||el.webkitRequestFullscreen; if(fs){var r=fs.call(el); if(r&&r.catch) r.catch(function(){});}}catch(e){}
-  scrWake(); scrDraw(); compStart(false);
+  scrWake(); scrDraw(); compStart(false); viewSeg();
 }
 function scrClose(fromPop){
   if(!SCR.open) return; SCR.open=false; $('scr').hidden=true; document.documentElement.style.overflow='';
   try{if(document.fullscreenElement&&document.exitFullscreen) document.exitFullscreen().catch(function(){});}catch(e){}
   try{if(SCR.lock) SCR.lock.release().catch(function(){});}catch(e){} SCR.lock=null;
-  compStop();
+  compStop(); viewSeg();
   if(!fromPop){try{if(history.state&&history.state.scr) history.back();}catch(e){}}
 }
 function scrWake(){try{if(navigator.wakeLock&&navigator.wakeLock.request) navigator.wakeLock.request('screen').then(function(l){SCR.lock=l;},function(){});}catch(e){}}
@@ -231,7 +237,8 @@ document.addEventListener('visibilitychange',function(){if(SCR.open&&document.vi
 window.addEventListener('popstate',function(){if(SCR.open) scrClose(true);});
 window.addEventListener('resize',function(){if(SCR.open) scrDraw();});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&SCR.open) scrClose(false);});
-$('scrbtn').onclick=scrOpen; $('scrx').onclick=function(){scrClose(false);};
+$('scrbtn').onclick=scrOpen; $('dialbtn').onclick=function(){scrClose(false);};
+function viewSeg(){$('dialbtn').classList.toggle('on',!SCR.open); $('scrbtn').classList.toggle('on',SCR.open);} $('scrx').onclick=function(){scrClose(false);};
 $('scrsh').onclick=function(){SCR.shadow=!SCR.shadow; scrDraw();};
 // ---- Compass aid: live "turn left/right" towards the layout's target heading (top of the phone pointing true W, or E)
 function compHandler(abs){
@@ -252,10 +259,11 @@ function compReading(mag,beta,gamma){
   var h=(Math.atan2(SCR.head.y,SCR.head.x)*180/Math.PI+360)%360, L=scrLayout(cur), top=(h+scrAngle())%360;
   var diff=((L.target-top)%360+540)%360-180;   // + = turn right (clockwise seen from above)
   var aid=$('scraid'); aid.hidden=false;
-  if(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15)){aid.classList.remove('ok'); $('scrturn').textContent='lay the phone flat'; $('scrarrow').style.visibility='hidden'; return;}
-  $('scrarrow').style.visibility=''; $('scrarrow').style.transform='rotate('+(L.dirA-90-diff).toFixed(1)+'deg)';
+  if(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15)){aid.classList.remove('ok'); $('scrarrow').textContent='▭'; $('scrturn').textContent='lay the phone flat'; aid.setAttribute('aria-label','lay the phone flat'); return;}
+  // rounded arrow: ↻ turn clockwise (right), ↺ turn anticlockwise (left), seen from above
   var ok=Math.abs(diff)<=2; aid.classList.toggle('ok',ok);
-  $('scrturn').textContent=ok?'aligned':('turn '+(diff>0?'right':'left')+' '+Math.round(Math.abs(diff))+'°');
+  $('scrarrow').textContent=ok?'✓':(diff>0?'↻':'↺'); $('scrturn').textContent=ok?'aligned':Math.round(Math.abs(diff))+'°';
+  aid.setAttribute('aria-label',ok?'aligned':('turn '+(diff>0?'clockwise':'anticlockwise')+' '+Math.round(Math.abs(diff))+' degrees')); aid.dataset.turn=ok?'ok':(diff>0?'cw':'ccw');
   aid.dataset.diff=diff.toFixed(2); aid.dataset.heading=h.toFixed(2); aid.dataset.target=String(L.target);
 }
 function compListen(){

@@ -36,7 +36,7 @@ function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
     const monthR = () => page.evaluate(() => [...document.querySelectorAll('#dialbody text[font-size="2.6"]')].filter(t => /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/.test(t.textContent)).reduce((o, t) => { o[t.textContent.slice(0, 3)] = Math.hypot(+t.getAttribute('x'), +t.getAttribute('y')); return o; }, {}));
     let r = await monthR();
     check('default order: Jan innermost, Feb next, Dec at the rim', r.Jan < r.Feb && r.Feb < r.Mar && r.Nov < r.Dec && /1 Jan here → 31 Dec at rim/.test(await page.textContent('#d')));
-    await page.selectOption('#inner', '6'); await page.selectOption('#dir', 'dec');
+    await page.click('#cfg'); await page.selectOption('#inner', '6'); await page.selectOption('#dir', 'dec'); await page.click('#cfgok');
     r = await monthR();
     check('selector Jul / decreasing: Jul innermost, Jun next, Aug at the rim', r.Jul < r.Jun && r.Jun < r.May && r.Sep < r.Aug && Math.max(...Object.values(r)) === r.Aug && /31 Jul at the centre → 1 Aug at the rim/.test(await page.textContent('#ordtxt')));
     await page.reload(); await page.waitForSelector('#d #dialbody path');
@@ -45,7 +45,7 @@ function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
     const band = await page.evaluate(() => { const b = document.getElementById('monthband'); return { r: +b.getAttribute('r'), w: +b.getAttribute('stroke-width') }; });
     const want = r.Dec; // December, the current month in this test
     check('current-month band follows the order', Math.abs(band.r - want) < 0.01, `band r ${band.r.toFixed(2)}, Dec label r ${want.toFixed(2)}`);
-    await page.selectOption('#inner', '0'); await page.selectOption('#dir', 'inc');
+    await page.click('#cfg'); await page.selectOption('#inner', '0'); await page.selectOption('#dir', 'inc'); await page.click('#cfgok');
   }
 
   // screen dial (artifact build): opens, stick at the left-edge midpoint, north to the right, closes

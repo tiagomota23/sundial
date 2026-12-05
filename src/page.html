@@ -36,10 +36,24 @@ svg{width:100%;height:auto;display:block}
 .scr-aid[hidden],.scr [hidden]{display:none}
 .scr-aid{font-size:15px;font-weight:bold;display:flex;align-items:center;gap:6px}
 .scr-aid.ok{color:#1d7a33}
-.scr-arrow{display:inline-block;font-size:22px;transition:transform .15s}
+.scr-arrow{display:inline-block;font-size:28px;line-height:1}
 .scr-warn{color:#5a5345;font-size:9.5px}
-.sel{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--soft)}
-.sel select{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 10px;font:inherit;font-size:13px}
+.seg{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;background:var(--card)}
+.bar .seg button{all:unset;cursor:pointer;font-size:13px;padding:7px 12px;color:var(--soft)}
+.bar .seg button.on{background:var(--acc);color:#fff}
+.bar .sw{display:inline-flex;align-items:center;gap:7px}
+.trk{width:28px;height:16px;border-radius:999px;background:var(--line);position:relative;flex:none;transition:background .15s}
+.knb{position:absolute;top:2px;left:2px;width:12px;height:12px;border-radius:50%;background:#fff;transition:left .15s}
+.sw[aria-checked="true"] .trk{background:var(--acc)}
+.sw[aria-checked="true"] .knb{left:14px}
+.bottom{margin:14px 0 4px}
+.bottom button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 13px;font:inherit;font-size:13px;color:var(--soft);cursor:pointer}
+.cfgrow{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0;font-size:14px}
+.cfgrow select{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:6px 10px;font:inherit;font-size:14px}
+.cfgsum{font-size:13px;color:var(--soft);margin:6px 0 10px}
+.cfgdone{text-align:right}
+.cfgdone button,.sheet .x{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;color:var(--soft);cursor:pointer}
+.sheet .x{all:unset;cursor:pointer;font-size:18px;color:var(--mute);padding:2px 6px}
 .coordbox{display:none;gap:8px;margin:4px 0 8px}
 .coordbox input{flex:1;font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 .info,.now{background:var(--card);border-radius:12px;padding:10px 14px;font-size:13.5px;line-height:1.55;margin:8px 0}
@@ -72,13 +86,10 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
 <div id="results"></div>
 <div class="bar">
   <button id="geo">📍 Use my location</button>
-  <button id="circ">◯ Hide circle</button>
-  <button id="scrbtn">📱 Screen dial</button>
-  <label class="sel">Inner month <select id="inner"></select></label>
-  <label class="sel">Order <select id="dir"><option value="inc">increasing</option><option value="dec">decreasing</option></select></label>
-  <button id="pdf" style="display:none">⬇ Download PDF</button>
+  <div class="seg" role="group" aria-label="View"><button id="dialbtn" class="on">Dial</button><button id="scrbtn">📱 Screen</button></div>
+  <button id="circ" class="sw" role="switch" aria-checked="true"><span class="trk"><span class="knb"></span></span>Reading circle</button>
+  <button id="cfg">⚙︎ Month order</button>
 </div>
-<div id="pdfmsg"></div>
 
 <svg id="d" viewBox="-102 -102 204 204"></svg>
 <div class="now" id="now"></div>
@@ -88,19 +99,27 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
 <li>Read where the shadow crosses today's position in your month band (the 1st is <span id="first">innermost</span>). Numbers are local clock time; * = summer time.</li>
 <li>On the days the clocks change, the month's numbers can be 1 h off until the next month starts.</li>
 </ul>
+<div class="bottom"><button id="pdf" style="display:none">⬇ Download PDF</button><div id="pdfmsg"></div></div>
 </main>
 <div class="scr" id="scr" hidden role="dialog" aria-label="Screen dial">
   <svg id="scrsvg" xmlns="http://www.w3.org/2000/svg"></svg>
   <button id="scrx" class="scr-x" aria-label="Exit screen dial">✕ Exit</button>
   <div class="scr-n" id="scrn">
     <div id="scrnt"><b>true N →</b> point the right edge north</div>
-    <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow">➜</span> <span id="scrturn"></span></div>
+    <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow" aria-hidden="true">↻</span> <span id="scrturn"></span></div>
     <button id="scrcomp" hidden>🧭 Use phone compass</button>
     <div id="scrnote" hidden></div>
     <div class="scr-warn">Phone compasses can be off by several degrees; metal (including a metal stick) and magnets disturb them. Check at solar noon: the shadow should lie on the red noon line.</div>
   </div>
   <button id="scrsh" class="scr-sh">Show computed shadow</button>
 </div>
+<div class="ov" id="cfgov"><div class="sheet" role="dialog" aria-label="Month order">
+  <div class="sh-h"><b>⚙︎ Month order</b><button id="cfgx" class="x" aria-label="Close">✕</button></div>
+  <div class="cfgrow"><label for="inner">Inner month (by the stick)</label><select id="inner"></select></div>
+  <div class="cfgrow"><label for="dir">Order outward</label><select id="dir"><option value="inc">increasing</option><option value="dec">decreasing</option></select></div>
+  <div class="cfgsum" id="cfgsum"></div>
+  <div class="cfgdone"><button id="cfgok">Done</button></div>
+</div></div>
 <div class="ov" id="locov"><div class="sheet" role="dialog" aria-label="Use my location">
   <div class="sh-h"><b>📍 Use my location</b><button id="locx" aria-label="Close">✕</button></div>
   <div id="geomsg"></div>

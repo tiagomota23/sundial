@@ -114,11 +114,27 @@ async function liveExtras(browser, url) {
   check('day: current month band darkened', await page.locator('#monthband').count() === 1);
   check('reading circle by day, no magnifier', await page.locator('#rcircle').count() === 1 && await page.locator('[transform*="scale"]').count() === 0);
   await page.click('#circ');
-  check('circle toggle off hides the circle', await page.locator('#rcircle').count() === 0 && await page.locator('#lc').count() === 0 && /Show circle/.test(await page.textContent('#circ')));
+  check('circle toggle off hides the circle', await page.locator('#rcircle').count() === 0 && await page.locator('#lc').count() === 0 && await page.getAttribute('#circ', 'aria-checked') === 'false');
   await page.reload(); await page.waitForSelector('#d #dialbody path');
-  check('circle setting kept after reload', await page.locator('#rcircle').count() === 0 && /Show circle/.test(await page.textContent('#circ')));
+  check('circle setting kept after reload', await page.locator('#rcircle').count() === 0 && await page.getAttribute('#circ', 'aria-checked') === 'false');
   await page.click('#circ');
-  check('circle toggle on brings the circle back', await page.locator('#rcircle').count() === 1 && /Hide circle/.test(await page.textContent('#circ')));
+  check('circle toggle on brings the circle back', await page.locator('#rcircle').count() === 1 && await page.getAttribute('#circ', 'aria-checked') === 'true');
+  await page.close();
+
+  // controls: one button per concept
+  page = await open('2026-12-05T15:34:00Z');
+  check('controls: month order lives in the ⚙︎ window, closed by default', !(await page.isVisible('#inner')) && await page.isVisible('#cfg'));
+  await page.click('#cfg');
+  check('controls: ⚙︎ opens the month order window', await page.isVisible('#inner') && await page.isVisible('#dir') && /1 Jan by the stick → 31 Dec at the rim/.test(await page.textContent('#cfgsum')));
+  await page.keyboard.press('Escape');
+  check('controls: Esc closes it', !(await page.isVisible('#inner')));
+  check('controls: reading circle is a switch', await page.getAttribute('#circ', 'role') === 'switch' && await page.getAttribute('#circ', 'aria-checked') === 'true');
+  check('controls: Dial / Screen option box, Dial selected', await page.evaluate(() => document.getElementById('dialbtn').classList.contains('on') && !document.getElementById('scrbtn').classList.contains('on')));
+  await page.click('#scrbtn');
+  check('controls: Screen selected while the screen dial is open', await page.evaluate(() => document.getElementById('scrbtn').classList.contains('on')));
+  await page.click('#scrx');
+  check('controls: back to Dial after exit', await page.evaluate(() => document.getElementById('dialbtn').classList.contains('on')));
+  check('controls: Download PDF at the bottom, after the instructions', await page.evaluate(() => { const ul = document.querySelector('main ul'), b = document.getElementById('pdf'); return !!(ul.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) && !document.querySelector('.bar').contains(b); }));
   await page.close();
 
   // month order selector
@@ -126,7 +142,7 @@ async function liveExtras(browser, url) {
   const monthR = () => page.evaluate(() => [...document.querySelectorAll('#dialbody text[font-size="2.6"]')].filter(t => /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/.test(t.textContent)).reduce((o, t) => { o[t.textContent.slice(0, 3)] = Math.hypot(+t.getAttribute('x'), +t.getAttribute('y')); return o; }, {}));
   let mr = await monthR();
   check('default order: Jan at the inner ring, increasing', mr.Jan < mr.Feb && mr.Nov < mr.Dec && Math.min(...Object.values(mr)) === mr.Jan);
-  await page.selectOption('#inner', '6');
+  await page.click('#cfg'); await page.selectOption('#inner', '6'); await page.click('#cfgok');
   mr = await monthR();
   check('selector Jul / increasing changes the band order', mr.Jul < mr.Aug && mr.Dec < mr.Jan && Math.max(...Object.values(mr)) === mr.Jun);
   await page.reload(); await page.waitForSelector('#d #dialbody path');
@@ -134,7 +150,7 @@ async function liveExtras(browser, url) {
   check('month order kept after reload', await page.inputValue('#inner') === '6' && mr.Jul < mr.Aug && Math.max(...Object.values(mr)) === mr.Jun);
   const circR = await page.evaluate(() => { const c = document.querySelector('#lc circle'); return c && Math.hypot(+c.getAttribute('cx'), +c.getAttribute('cy')); });
   check('reading circle sits in the current month band', circR != null && Math.abs(circR - mr.Dec) < 0.01, circR && `${circR.toFixed(2)} vs Dec ${mr.Dec.toFixed(2)}`);
-  await page.selectOption('#inner', '0');
+  await page.click('#cfg'); await page.selectOption('#inner', '0'); await page.click('#cfgok');
   await page.close();
 
   const night = '2026-12-05T22:00:00Z';
@@ -199,7 +215,7 @@ async function compassAid(browser, url) {
     return { ctx, page, errors };
   };
   const fire = (page, type, props) => page.evaluate(([type, props]) => { const e = new Event(type); for (const k in props) Object.defineProperty(e, k, { value: props[k] }); window.dispatchEvent(e); }, [type, props]);
-  const state = page => page.evaluate(() => { const a = document.getElementById('scraid'); return { shown: !a.hidden, text: document.getElementById('scrturn').textContent, ok: a.classList.contains('ok'), diff: +a.dataset.diff, head: +a.dataset.heading }; });
+  const state = page => page.evaluate(() => { const a = document.getElementById('scraid'); return { shown: !a.hidden, text: document.getElementById('scrarrow').textContent + ' ' + document.getElementById('scrturn').textContent, ok: a.classList.contains('ok'), diff: +a.dataset.diff, head: +a.dataset.heading }; });
   const reopen = async page => { await page.click('#scrx'); await page.click('#scrbtn'); };
 
   // Android: absolute alpha, heading = 360 − alpha
@@ -211,20 +227,20 @@ async function compassAid(browser, url) {
   await fire(page, 'deviceorientationabsolute', { alpha: 110, beta: 0, gamma: 0, absolute: true });   // magnetic 250°
   let st = await state(page);
   check('compass (Android): heading from absolute alpha, corrected by declination', st.shown && Math.abs(st.head - (250 + decl)) < 0.06, `true heading ${st.head}, decl ${decl}`);
-  check('compass: turn direction and amount', st.text === `turn right ${Math.round(270 - 250 - decl)}°` && !st.ok, st.text);
+  check('compass: rounded arrow ↻ (clockwise) and amount', st.text === `↻ ${Math.round(270 - 250 - decl)}°` && !st.ok, st.text);
   await reopen(page);
   await fire(page, 'deviceorientationabsolute', { alpha: 120, beta: 0, gamma: 0, absolute: true });   // magnetic 240 → turn right ~31
   await reopen(page);
   await fire(page, 'deviceorientationabsolute', { alpha: (360 - (300 - decl)) % 360, beta: 0, gamma: 0, absolute: true });   // true 300 → turn left 30
   st = await state(page);
-  check('compass: turn left when past the target', st.text === 'turn left 30°', st.text);
+  check('compass: ↺ (anticlockwise) when past the target', st.text === '↺ 30°', st.text);
   await reopen(page);
   await fire(page, 'deviceorientationabsolute', { alpha: (360 - (270 - decl)) % 360, beta: 2, gamma: -3, absolute: true });
   st = await state(page);
-  check('compass: "aligned" at the target heading', st.ok && st.text === 'aligned', st.text);
+  check('compass: "aligned" at the target heading', st.ok && st.text === '✓ aligned', st.text);
   await fire(page, 'deviceorientationabsolute', { alpha: (360 - (270 - decl)) % 360, beta: 35, gamma: 0, absolute: true });
   st = await state(page);
-  check('compass: "lay the phone flat" when tilted', st.text === 'lay the phone flat' && !st.ok, st.text);
+  check('compass: "lay the phone flat" when tilted', st.text === '▭ lay the phone flat' && !st.ok, st.text);
   await reopen(page); await page.waitForTimeout(3300);
   check('compass: aid hidden when no readings arrive', !(await state(page)).shown && !(await page.isVisible('#scrcomp')));
   check('compass (Android): no page errors', errors.length === 0, errors.join(' | '));
@@ -241,11 +257,11 @@ async function compassAid(browser, url) {
     await fire(pg, 'deviceorientationabsolute', { alpha: (360 - (dev - decl) + 720) % 360, beta: 0, gamma: 0, absolute: true });
     let s1 = await state(pg);
     const tgt = await pg.evaluate(() => document.getElementById('scraid').dataset.target);
-    check(`compass, landscape (angle ${ang}): target is screen-top north, aligned`, tgt === '0' && s1.ok && s1.text === 'aligned', `${s1.text}, target ${tgt}`);
+    check(`compass, landscape (angle ${ang}): target is screen-top north, aligned`, tgt === '0' && s1.ok && s1.text === '✓ aligned', `${s1.text}, target ${tgt}`);
     await pg.click('#scrx'); await pg.click('#scrbtn');
     await fire(pg, 'deviceorientationabsolute', { alpha: (360 - (dev + 10 - decl) + 720) % 360, beta: 0, gamma: 0, absolute: true });
     s1 = await state(pg);
-    check(`compass, landscape (angle ${ang}): 10° past → turn left 10°`, s1.text === 'turn left 10°', s1.text);
+    check(`compass, landscape (angle ${ang}): 10° past → ↺ 10°`, s1.text === '↺ 10°', s1.text);
     await ctxL.close();
   }
 
@@ -256,7 +272,7 @@ async function compassAid(browser, url) {
   await page.click('#scrcomp'); await page.waitForTimeout(50);
   await fire(page, 'deviceorientation', { webkitCompassHeading: 265, alpha: 0, beta: 1, gamma: 1 });
   st = await state(page);
-  check('compass (iPhone): webkitCompassHeading path', st.shown && Math.abs(st.head - (265 + decl)) < 0.06 && st.text === `turn right ${Math.round(5 - decl)}°`, `${st.text}, heading ${st.head}`);
+  check('compass (iPhone): webkitCompassHeading path', st.shown && Math.abs(st.head - (265 + decl)) < 0.06 && st.text === `↻ ${Math.round(5 - decl)}°`, `${st.text}, heading ${st.head}`);
   check('compass (iPhone): no page errors', errors.length === 0, errors.join(' | '));
   await ctx.close();
 }

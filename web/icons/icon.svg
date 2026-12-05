@@ -1,14 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#f6f1e6"/>
-  <g transform="translate(256 256)">
-    <circle r="200" fill="#fffdf8" stroke="#1d1b17" stroke-width="8"/>
-    <circle r="186" fill="#c9d9ea"/><circle r="160" fill="#e6eacb"/><circle r="134" fill="#f5d3b0"/>
-    <circle r="108" fill="#f1bfa2"/><circle r="82" fill="#f3e3bb"/><circle r="56" fill="#d3e4d3"/>
-    <circle r="40" fill="#fffdf8" stroke="#8a8273" stroke-width="3"/>
-    <path d="M0 -40V-186" stroke="#b5452b" stroke-width="9"/>
-    <path d="M-40 10 C-150 40 -170 -40 -150 -120" fill="none" stroke="#d9822b" stroke-width="10" stroke-linecap="round"/>
-    <path d="M40 10 C150 40 170 -40 150 -120" fill="none" stroke="#7d55a8" stroke-width="10" stroke-linecap="round"/>
-    <path d="M0 0L92 -122" stroke="#000" stroke-width="26" stroke-linecap="round" opacity=".5"/>
-    <circle r="14" fill="#3a3630"/>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f0a35c"/><stop offset="0.55" stop-color="#d0643a"/><stop offset="1" stop-color="#a73c26"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#fff4c9"/><stop offset="0.55" stop-color="#ffd66b"/><stop offset="1" stop-color="#ffd66b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sh" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#1d1b17" stop-opacity=".9"/><stop offset="1" stop-color="#3a3630" stop-opacity=".8"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)"/>
+  <circle cx="160" cy="160" r="92" fill="url(#sun)"/>
+  <circle cx="160" cy="160" r="44" fill="#fff4c9"/>
+  <g transform="translate(276 276)">
+    <circle r="158" fill="#7a2a1a" opacity=".25" transform="translate(6 10)"/>
+    <circle r="158" fill="#fffdf8"/>
+    <circle r="146" fill="#f3e3bb"/>
+    <circle r="118" fill="#f5d3b0"/>
+    <circle r="90" fill="#e6eacb"/>
+    <circle r="62" fill="#d3e4d3"/>
+    <circle r="34" fill="#fffdf8"/>
+    <g stroke="#1d1b17" stroke-width="5" stroke-linecap="round" opacity=".5"><path d="M28.3 -28.3 L99.0 -99.0"/><path d="M38.6 -10.4 L135.2 -36.2"/><path d="M38.6 10.4 L135.2 36.2"/><path d="M28.3 28.3 L99.0 99.0"/><path d="M10.4 38.6 L36.2 135.2"/><path d="M-10.4 38.6 L-36.2 135.2"/><path d="M-28.3 28.3 L-99.0 99.0"/></g>
+    <g transform="rotate(45)"><path d="M0 -15 L136 -9 A9 9 0 0 1 136 9 L0 15 Z" fill="url(#sh)"/></g>
+    <circle r="15" fill="#1d1b17"/><circle cx="-5" cy="-5" r="5" fill="#8a8273"/>
   </g>
 </svg>

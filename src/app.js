@@ -176,25 +176,38 @@ function draw(){
   }
   $('d').innerHTML='<g id="dialbody">'+b.body+(s.alt>0.5?base:'')+'</g>'+extra; $('now').innerHTML=txt;
 }
-// ---- Screen dial: the phone lies flat, left edge against a vertical stick, right edge pointing true north
+// ---- Screen dial: the phone lies flat with a long edge against a vertical stick; the opposite direction points true north
 // (south in the southern hemisphere). Only that half of the dial is drawn, filling the screen.
 var SCR={open:false, shadow:false, lock:null, head:null, timer:null, listening:null};
-function scrLayout(p){return p.lat>=0?{rot:90,target:270,edge:'north',half:'N'}:{rot:-90,target:90,edge:'south',half:'S'};}
+// Portrait: stick at the left-edge midpoint, north (south in the southern hemisphere) to the right edge.
+// Landscape: stick at the bottom-edge midpoint, north (south) straight up. dirA = that direction, clockwise from screen-up.
+function scrLayout(p){
+  var W=window.innerWidth, H=window.innerHeight, land=W>H, N=p.lat>=0;
+  var rot=land?(N?0:180):(N?90:-90), dirA=land?0:90, edgeH=N?0:180;
+  return {land:land, rot:rot, dirA:dirA, target:((edgeH-dirA)%360+360)%360, edge:N?'north':'south', half:N?'N':'S',
+    side:land?(N?335:155):(N?288:108), R:land?Math.min(H,W/2):Math.min(W,H/2), cx:land?W/2:0, cy:land?H:H/2, W:W, H:H,
+    edgeName:land?'top edge':'right edge', arrow:land?'↑':'→'};
+}
+function scrAngle(){var a=null; try{if(screen.orientation&&typeof screen.orientation.angle==='number') a=screen.orientation.angle;}catch(e){} if(a==null&&typeof window.orientation==='number') a=window.orientation; return ((a||0)%360+360)%360;}
 function scrDraw(){
   if(!SCR.open||!cur) return;
-  var p=cur, L=scrLayout(p), W=window.innerWidth, H=window.innerHeight, R=Math.min(W,H/2), k=R/100;
-  var key=placeKey(p)+'|scr'; if(!cache[key]) cache[key]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick,inner:ORD.inner,dir:ORD.dir,side:L.rot>0?288:108,rot:L.rot});
+  var p=cur, L=scrLayout(p), W=L.W, H=L.H, k=L.R/100;
+  var key=placeKey(p)+'|scr'+L.rot; if(!cache[key]) cache[key]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick,inner:ORD.inner,dir:ORD.dir,side:L.side,rot:L.rot,screen:true});
+  $('scr').classList.toggle('land',L.land);
   var now=new Date(), s=SunDial.sunPos(now,p.lat,p.lng), extra='';
   if(SCR.shadow&&s.alt>0.5){var e=SunDial.P(s.shadow,100); extra='<line id="scrshadow" x1="0" y1="0" x2="'+e[0].toFixed(2)+'" y2="'+e[1].toFixed(2)+'" stroke="#000" stroke-width="2.5" opacity=".45" stroke-linecap="round"/>';}
   var svg=$('scrsvg'); svg.setAttribute('width',W); svg.setAttribute('height',H); svg.setAttribute('viewBox','0 0 '+W+' '+H);
-  var g='<g id="scrdial" transform="translate(0 '+(H/2).toFixed(1)+') scale('+k.toFixed(4)+') rotate('+L.rot+')">'+cache[key].body+extra+'</g>';
-  // stick point: half-circle notch on the left edge plus a cross
-  g+='<g stroke="#1d1b17" fill="none" stroke-width="2"><path d="M0 '+(H/2-16)+' A16 16 0 0 1 0 '+(H/2+16)+'"/><path d="M0 '+(H/2)+' H26 M8 '+(H/2-8)+' V'+(H/2+8)+'"/></g><circle id="scrstick" cx="0" cy="'+(H/2)+'" r="4" fill="#b5452b"/>';
+  var g='<g id="scrdial" transform="translate('+L.cx.toFixed(1)+' '+L.cy.toFixed(1)+') scale('+k.toFixed(4)+') rotate('+L.rot+')">'+cache[key].body+extra+'</g>';
+  // stick point: half-circle notch on the long edge plus a cross
+  var cx=L.cx, cy=L.cy;
+  g+=L.land?'<g stroke="#1d1b17" fill="none" stroke-width="2"><path d="M'+(cx-16)+' '+cy+' A16 16 0 0 1 '+(cx+16)+' '+cy+'"/><path d="M'+cx+' '+cy+' V'+(cy-26)+' M'+(cx-8)+' '+(cy-8)+' H'+(cx+8)+'"/></g>'
+           :'<g stroke="#1d1b17" fill="none" stroke-width="2"><path d="M0 '+(cy-16)+' A16 16 0 0 1 0 '+(cy+16)+'"/><path d="M0 '+cy+' H26 M8 '+(cy-8)+' V'+(cy+8)+'"/></g>';
+  g+='<circle id="scrstick" cx="'+cx+'" cy="'+cy+'" r="4" fill="#b5452b"/>';
   svg.innerHTML=g;
   // keep every label upright on the screen
   Array.prototype.forEach.call(svg.querySelectorAll('#scrdial text'),function(t){t.setAttribute('transform','rotate('+(-L.rot)+' '+t.getAttribute('x')+' '+t.getAttribute('y')+')');});
   var d=p.decl;
-  $('scrn').innerHTML='<b>true '+L.half+' →</b> point this edge '+L.edge+(d!=null?'<br><small>compass: true '+L.half+' is '+Math.abs(d).toFixed(1)+'° '+(d>=0?'E':'W')+' of magnetic '+L.half+'</small>':'');
+  $('scrnt').innerHTML='<b>true '+L.half+' '+L.arrow+'</b> point the '+L.edgeName+' '+L.edge+(d!=null?'<br><small>compass: true '+L.half+' is '+Math.abs(d).toFixed(1)+'° '+(d>=0?'E':'W')+' of magnetic '+L.half+'</small>':'');
   var hidden=cache[key].rings.filter(function(r){return p.lat>=0?r.dec>p.lat:r.dec<p.lat;}).map(function(r){return r.name;});
   $('scrnote').textContent=hidden.length?'In '+hidden.join(', ')+' the noon shadow falls on the half not shown.':'';
   $('scrnote').hidden=!hidden.length;
@@ -235,14 +248,15 @@ function compReading(mag,beta,gamma){
   clearTimeout(SCR.timer); SCR.timer=null; $('scrcomp').hidden=true;
   var tr=((mag+(cur.decl||0))%360+360)%360, a=tr*Math.PI/180;
   if(SCR.head==null) SCR.head={x:Math.cos(a),y:Math.sin(a)}; else {SCR.head.x+=0.25*(Math.cos(a)-SCR.head.x); SCR.head.y+=0.25*(Math.sin(a)-SCR.head.y);}
-  var h=(Math.atan2(SCR.head.y,SCR.head.x)*180/Math.PI+360)%360, L=scrLayout(cur);
-  var diff=((L.target-h)%360+540)%360-180;   // + = turn right (clockwise seen from above)
+  // h: true heading of the device's natural top; the screen's top points h + screen-orientation angle
+  var h=(Math.atan2(SCR.head.y,SCR.head.x)*180/Math.PI+360)%360, L=scrLayout(cur), top=(h+scrAngle())%360;
+  var diff=((L.target-top)%360+540)%360-180;   // + = turn right (clockwise seen from above)
   var aid=$('scraid'); aid.hidden=false;
   if(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15)){aid.classList.remove('ok'); $('scrturn').textContent='lay the phone flat'; $('scrarrow').style.visibility='hidden'; return;}
-  $('scrarrow').style.visibility=''; $('scrarrow').style.transform='rotate('+(-diff).toFixed(1)+'deg)';
+  $('scrarrow').style.visibility=''; $('scrarrow').style.transform='rotate('+(L.dirA-90-diff).toFixed(1)+'deg)';
   var ok=Math.abs(diff)<=2; aid.classList.toggle('ok',ok);
   $('scrturn').textContent=ok?'aligned':('turn '+(diff>0?'right':'left')+' '+Math.round(Math.abs(diff))+'°');
-  aid.dataset.diff=diff.toFixed(2); aid.dataset.heading=h.toFixed(2);
+  aid.dataset.diff=diff.toFixed(2); aid.dataset.heading=h.toFixed(2); aid.dataset.target=String(L.target);
 }
 function compListen(){
   compStop(true); SCR.head=null; SCR.listening=[];

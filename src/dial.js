@@ -87,9 +87,11 @@ var SunDial = (function(){
     var pts=[], boxes=[];
     function bx(x0,y0,x1,y1){return {x0:Math.min(x0,x1),y0:Math.min(y0,y1),x1:Math.max(x0,x1),y1:Math.max(y0,y1)};}
     // opts.rot (screen dial): the whole dial is drawn rotated by rot degrees and each label counter-rotated, so a label's box runs along the dial's y axis
-    var ROT=opts.rot||0;
+    var ROT=opts.rot||0, RX=[Math.cos(ROT*rad),-Math.sin(ROT*rad)], DY=[Math.sin(ROT*rad),Math.cos(ROT*rad)];   // screen-right / screen-down in dial coordinates
     function textBox(x,y,txt,fs,anchor,bold){var w=String(txt).length*fs*(bold?0.6:0.56)+0.6, h=fs*0.8+0.6;
-      if(ROT){var sg=ROT>0?-1:1, a0=anchor==='end'?-w:anchor==='start'?0:-w/2; return bx(x-h/2,y+sg*a0,x+h/2,y+sg*(a0+w));}
+      if(ROT){var a0=anchor==='end'?-w:anchor==='start'?0:-w/2, xs=[], ys=[];
+        [a0,a0+w].forEach(function(t){[-h/2,h/2].forEach(function(u){xs.push(x+RX[0]*t+DY[0]*u); ys.push(y+RX[1]*t+DY[1]*u);});});
+        return bx(Math.min.apply(null,xs),Math.min.apply(null,ys),Math.max.apply(null,xs),Math.max.apply(null,ys));}
       var x0=anchor==='end'?x-w:anchor==='start'?x:x-w/2; return bx(x0-0.3,y-h/2,x0+w-0.3,y+h/2);}
     function inDisc(b){var far=Math.max(Math.hypot(b.x0,b.y0),Math.hypot(b.x1,b.y0),Math.hypot(b.x0,b.y1),Math.hypot(b.x1,b.y1));
       var nx=Math.max(b.x0,Math.min(0,b.x1)), ny=Math.max(b.y0,Math.min(0,b.y1)); return far<=R_OUT-0.4&&Math.hypot(nx,ny)>=R_IN+0.4;}
@@ -173,8 +175,7 @@ var SunDial = (function(){
       var allPts=pts.concat(edgePts);
       for(var i=0;i<cand.length;i++){
         var x=cand[i].p[0], y=cand[i].p[1], out1=x<0?-1:1, opts2;
-        if(ROT){ var sy=ROT>0?-1:1;   // screen-right is dial -y (rot 90) or +y (rot -90)
-          opts2=[[x,y+sy*1.4,'start'],[x,y-sy*1.4,'end'],[x-2.4,y,'middle'],[x+2.4,y,'middle']]; }
+        if(ROT){ opts2=[[x+RX[0]*1.4,y+RX[1]*1.4,'start'],[x-RX[0]*1.4,y-RX[1]*1.4,'end'],[x-DY[0]*3,y-DY[1]*3,'middle'],[x+DY[0]*3,y+DY[1]*3,'middle']]; }
         else { opts2=[[x+out1*1.4,y,out1<0?'end':'start'],[x-out1*1.4,y,out1<0?'start':'end']];
           if(sides!=='lr') opts2.push([x,y-2.4,'middle'],[x,y+2.4,'middle']); }
         for(var j=0;j<opts2.length;j++){
@@ -191,7 +192,7 @@ var SunDial = (function(){
     var stick=opts.stick;
     out.push('<circle cx="0" cy="0" r="2.5" fill="none" stroke="'+ink+'" stroke-width="0.3"/>');
     out.push('<path d="M-5 0H-3M3 0H5M0 -5V-3M0 3V5" stroke="'+ink+'" stroke-width="0.3"/>');
-    if(!ROT){
+    if(!opts.screen){
     out.push('<text x="0" y="-11" font-size="2.6" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">'+xml(place)+'</text>');
     out.push('<text x="0" y="-7.5" font-size="2.1" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">'+(stick?'stick '+(stick/10)+' cm, vertical':'vertical stick')+'</text>');
     if(R.some(function(r){return r.dst;})) out.push('<text x="0" y="10" font-size="2.1" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">* summer time</text>');

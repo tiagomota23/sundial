@@ -363,6 +363,65 @@ async function followCompass(browser, url) {
   await ctx.close();
 }
 
+// arrow direction, end to end. Seen from above with the phone flat, a compass heading grows clockwise.
+// Portrait, northern hemisphere: the screen top should point 270° (W) so the right edge points N.
+//   top at 250° → diff +20 → the phone must turn clockwise → the arc runs clockwise on screen, head leading.
+//   top at 290° → diff −20 → anticlockwise.
+// Landscape (screen angle 90°): the screen top should point 0° (N): top 340° → clockwise, top 20° → anticlockwise.
+async function arrowDirection(browser, url) {
+  const run = async (vp, ang, cases) => {
+    const ctx = await browser.newContext({ viewport: vp, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
+    await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
+    await ctx.addInitScript(ang => { delete window.DeviceOrientationEvent.requestPermission; try { Object.defineProperty(screen.orientation, 'angle', { get: () => ang, configurable: true }); } catch (e) {} }, ang);
+    const page = await ctx.newPage(); await page.goto(url); await page.waitForSelector('#d #dialbody path');
+    for (const [top, want] of cases) {
+      await page.click('#scrbtn');
+      const t = (await page.textContent('#scrn')).match(/([\d.]+)° ([EW])/), decl = (+t[1]) * (t[2] === 'E' ? -1 : 1);
+      const dev = ((top - ang) % 360 + 360) % 360;   // device-top true heading that puts the screen top at `top`
+      await page.evaluate(a => { const e = new Event('deviceorientationabsolute'); for (const [k, v] of Object.entries({ alpha: a, beta: 0, gamma: 0, absolute: true })) Object.defineProperty(e, k, { value: v }); window.dispatchEvent(e); }, (720 - (dev - decl)) % 360);
+      const got = await page.evaluate(() => {
+        const line = document.getElementById('scrarcline').getAttribute('d').match(/[-\d.]+/g).map(Number), head = document.getElementById('scrarchead').getAttribute('d').match(/[-\d.]+/g).map(Number);
+        const c = 28, ang = (x, y) => Math.atan2(y - c, x - c) * 180 / Math.PI;   // SVG angle, grows clockwise on screen
+        const start = ang(line[0], line[1]), end = ang(line[line.length - 2], line[line.length - 1]), tip = ang(head[0], head[1]);
+        const d = (a, b) => ((b - a) % 360 + 540) % 360 - 180;
+        return { dir: document.getElementById('scrarc').dataset.dir, travel: Math.sign(d(start, end)), head: Math.sign(d(end, tip)) };
+      });
+      const cw = want === 'cw' ? 1 : -1;
+      check(`arrow: ${vp.width > vp.height ? 'landscape' : 'portrait'}, screen top at ${top}° → ${want === 'cw' ? 'clockwise' : 'anticlockwise'} on screen, head leading`, got.dir === want && got.travel === cw && got.head === cw, JSON.stringify(got));
+      await page.click('#scrx');
+    }
+    await ctx.close();
+  };
+  await run({ width: 390, height: 844 }, 0, [[250, 'cw'], [290, 'ccw']]);
+  await run({ width: 844, height: 390 }, 90, [[340, 'cw'], [20, 'ccw']]);
+}
+
+// screen dial defaults to the current location
+async function screenLocation(browser, url) {
+  let ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB', permissions: ['geolocation'], geolocation: { latitude: 41.15, longitude: -8.61 } });
+  await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
+  let page = await ctx.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.goto(url); await page.waitForSelector('#d #dialbody path');
+  await page.click('#scrbtn');
+  await page.waitForFunction(() => /Using your location: Near Porto/.test(document.getElementById('scrloc').textContent), null, { timeout: 8000 }).catch(() => {});
+  check('screen dial: location granted → uses "Near Porto"', /Using your location: Near Porto/.test(await page.textContent('#scrloc')) && /Porto/.test(await page.textContent('#title')));
+  await ctx.close();
+
+  ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB', geolocation: { latitude: 41.15, longitude: -8.61 } });
+  await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
+  page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message));
+  await page.goto(url); await page.waitForSelector('#d #dialbody path');
+  await page.click('#scrbtn');
+  await page.waitForSelector('#scrlocretry', { timeout: 10000 }).catch(() => {});
+  check('screen dial: location denied → keeps Lisboa, says so, offers Try again', /Location unavailable — showing Lisboa/.test(await page.textContent('#scrloc')) && await page.isVisible('#scrlocretry') && /Lisboa/.test(await page.textContent('#title')));
+  await ctx.grantPermissions(['geolocation']);
+  await page.click('#scrlocretry');
+  await page.waitForFunction(() => /Near Porto/.test(document.getElementById('scrloc').textContent), null, { timeout: 8000 }).catch(() => {});
+  check('screen dial: Try again after allowing → "Near Porto"', /Using your location: Near Porto/.test(await page.textContent('#scrloc')));
+  check('screen dial location: no page errors, no clock time', errors.length === 0 && !/\b\d{1,2}:\d{2}\b/.test(await page.innerText('#scr')), errors.join(' | '));
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(r => server.listen(0, r));
   const url = `http://localhost:${server.address().port}/`;
@@ -382,6 +441,8 @@ async function followCompass(browser, url) {
   await screenDial(browser, url, 'Sydney, iPhone landscape', iphoneL, { name: 'Sydney', cc: 'AU', lat: -33.8688, lng: 151.2093, tz: 'Australia/Sydney' });
   await compassAid(browser, url);
   await followCompass(browser, url);
+  await arrowDirection(browser, url);
+  await screenLocation(browser, url);
   {
     const ctxD = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
     await ctxD.route('https://archive-api.open-meteo.com/**', r => r.abort());

@@ -251,7 +251,23 @@ function scrOpen(){
   var el=$('scr'); try{var fs=el.requestFullscreen||el.webkitRequestFullscreen; if(fs){var r=fs.call(el); if(r&&r.catch) r.catch(function(){});}}catch(e){}
   SCR.rot=0; SCR.rotTarget=0; SCR.follow=true; SCR.lock=false; if(SCR.anim){cancelAnimationFrame(SCR.anim); SCR.anim=null;}
   $('scrfrow').hidden=true; scrFollowUI();
-  scrWake(); scrDraw(); compStart(false); viewSeg();
+  scrWake(); scrDraw(); compStart(false); viewSeg(); scrLocate();
+}
+// Screen dial uses the current location: drawn at once with the selected place, redrawn when a fix arrives
+function scrLocate(){
+  var id=SCR.locId=(SCR.locId||0)+1, line=$('scrloc'), done=false;
+  var fail=function(){ if(done||id!==SCR.locId||!SCR.open) return; done=true; clearTimeout(g);
+    line.innerHTML='Location unavailable — showing '+esc(cur.name)+'. <button id="scrlocretry" class="scr-link">Try again</button>'; line.hidden=false;
+    $('scrlocretry').onclick=scrLocate; };
+  line.textContent='Finding your location…'; line.hidden=false;
+  var g=setTimeout(fail,8500);
+  if(!navigator.geolocation){fail();return;}
+  try{ navigator.geolocation.getCurrentPosition(function(pos){
+      if(done||id!==SCR.locId||!SCR.open) return; done=true; clearTimeout(g);
+      var la=pos.coords.latitude, lo=pos.coords.longitude;
+      if(!cur||Math.abs(cur.lat-la)>1e-4||Math.abs(cur.lng-lo)>1e-4){ placeFromCoords(la,lo); SCR.head=null; SCR.recent=[]; scrDraw(); }
+      line.textContent='Using your location: '+cur.name; line.hidden=false;
+    },fail,{timeout:8000,maximumAge:600000}); }catch(e){fail();}
 }
 function scrClose(fromPop){
   if(!SCR.open) return; SCR.open=false; $('scr').hidden=true; document.documentElement.style.overflow='';
@@ -279,13 +295,21 @@ function compHandler(abs){
     compReading(mag, e.beta, e.gamma, acc);
   };
 }
-// arc arrow: sweep grows with the deviation (15°…180°), clockwise = turn clockwise (seen from above)
+// arc arrow = "turn the PHONE this way", seen from above: it runs clockwise on screen when diff > 0
+// (the screen top's heading must grow), anticlockwise when diff < 0. It depends only on diff, never on the
+// dial's own rotation. The arc is centred over the top, its sweep grows with the deviation (15°…180°),
+// and a phone outline sits inside.
 function arcArrow(diff){
-  var sw=Math.max(15,Math.min(179,Math.abs(diff))), dir=diff>0?1:-1, r=15, c=22, a0=-90, a1=a0+dir*sw, rad=Math.PI/180;
+  var sw=Math.max(15,Math.min(180,Math.abs(diff))), dir=diff>0?1:-1, r=21, c=28, rad=Math.PI/180;
+  var a0=-90-dir*sw/2, a1=-90+dir*sw/2;   // SVG angles grow clockwise on screen (y down)
   var p=function(a,rr){return [c+(rr||r)*Math.cos(a*rad), c+(rr||r)*Math.sin(a*rad)];}, s0=p(a0), s1=p(a1);
-  var t=[-Math.sin(a1*rad)*dir, Math.cos(a1*rad)*dir], tip=[s1[0]+t[0]*5,s1[1]+t[1]*5], b1=p(a1,r-4), b2=p(a1,r+4);
-  return '<svg id="scrarc" data-sweep="'+sw.toFixed(1)+'" data-dir="'+(dir>0?'cw':'ccw')+'" width="44" height="44" viewBox="0 0 44 44"><circle cx="'+c+'" cy="'+c+'" r="'+r+'" fill="none" stroke="currentColor" stroke-width="2" opacity=".15"/><path d="M'+s0[0].toFixed(2)+' '+s0[1].toFixed(2)+' A'+r+' '+r+' 0 0 '+(dir>0?1:0)+' '+s1[0].toFixed(2)+' '+s1[1].toFixed(2)+'" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>'+
-    '<path d="M'+tip[0].toFixed(2)+' '+tip[1].toFixed(2)+' L'+b1[0].toFixed(2)+' '+b1[1].toFixed(2)+' L'+b2[0].toFixed(2)+' '+b2[1].toFixed(2)+' Z" fill="currentColor"/></svg>';
+  var t=[-Math.sin(a1*rad)*dir, Math.cos(a1*rad)*dir], tip=[s1[0]+t[0]*9,s1[1]+t[1]*9], b1=p(a1,r-7), b2=p(a1,r+7);
+  var f=function(q){return q[0].toFixed(2)+' '+q[1].toFixed(2);};
+  return '<svg id="scrarc" data-sweep="'+sw.toFixed(1)+'" data-dir="'+(dir>0?'cw':'ccw')+'" width="56" height="56" viewBox="0 0 56 56">'+
+    '<circle cx="'+c+'" cy="'+c+'" r="'+r+'" fill="none" stroke="currentColor" stroke-width="2" opacity=".15"/>'+
+    '<rect x="'+(c-6)+'" y="'+(c-10)+'" width="12" height="20" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M'+(c-2)+' '+(c-7.5)+' H'+(c+2)+'" stroke="currentColor" stroke-width="1.4"/>'+
+    '<path id="scrarcline" d="M'+f(s0)+' A'+r+' '+r+' 0 0 '+(dir>0?1:0)+' '+f(s1)+'" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>'+
+    '<path id="scrarchead" d="M'+f(tip)+' L'+f(b1)+' L'+f(b2)+' Z" fill="currentColor"/></svg>';
 }
 function compReading(mag,beta,gamma,acc){
   if(!SCR.open||!cur) return;
@@ -353,6 +377,7 @@ $('q').addEventListener('input',function(){clearTimeout(tmr);var q=this.value;tm
 },120);});
 document.querySelectorAll('.preset').forEach(function(b){b.onclick=function(){var p=PRESETS[+b.dataset.i];setPlace({name:p.name,cc:p.cc,lat:p.lat,lng:p.lng,tz:p.tz},true);};});
 var geoReq=0, geoPerm=null;
+function placeFromCoords(la,lo){var n=nearest(la,lo); setPlace({name:(n.city&&n.km<25?'Near '+n.city.name:'My location'),cc:n.city&&n.km<25?n.city.cc:'',lat:la,lng:lo},true);}
 function askLocation(){
   var id=++geoReq, msg=$('geomsg'); openOv(); $('coordbox').style.display='flex'; $('coord').placeholder='Paste here, e.g. 38.7223, -9.1393'; msg.textContent='Asking your browser for your location… You can also paste coordinates below.';
   var settled=false; var guard=setTimeout(function(){fallback('No answer from the browser about your location.');},5000);
@@ -371,7 +396,7 @@ function askLocation(){
       if(settled||id!==geoReq) return; settled=true; clearTimeout(guard);
       var la=pos.coords.latitude, lo=pos.coords.longitude, n=nearest(la,lo);
       closeOv();
-      setPlace({name:(n.city&&n.km<25?'Near '+n.city.name:'My location'),cc:n.city&&n.km<25?n.city.cc:'',lat:la,lng:lo},true);
+      placeFromCoords(la,lo);
     },function(err){var denied=err&&err.code===1; fallback(denied?'Location access is blocked for this page.':'Your location couldn’t be read here (this page runs in a sandbox that may block it).',denied);},{timeout:10000,maximumAge:600000});
   }catch(e){fallback('Your location couldn’t be read here.');}
   // retry by itself when the user allows location while the pop-up shows the fallback

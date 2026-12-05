@@ -36,7 +36,8 @@ svg{width:100%;height:auto;display:block}
 .scr-aid[hidden],.scr [hidden]{display:none}
 .scr-aid{font-size:15px;font-weight:bold;display:flex;align-items:center;gap:6px}
 .scr-aid.ok{color:#1d7a33}
-.scr-arrow{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:44px;font-size:26px;line-height:1}
+.scr-arrow{display:inline-flex;align-items:center;justify-content:center;min-width:56px;height:56px;font-size:26px;line-height:1}
+.scr-loc{font-size:11px}
 .scr-acc{font-size:11px;font-weight:normal;color:#5a5345}
 .scr-aid.cal{opacity:.4}
 .scr-frow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
@@ -125,6 +126,7 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
   <button id="scrx" class="scr-x" aria-label="Exit screen dial">✕ Exit</button>
   <div class="scr-n" id="scrn">
     <div id="scrnt"><b>true N →</b> point the right edge north</div>
+    <div id="scrloc" class="scr-loc" hidden></div>
     <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow" aria-hidden="true"></span> <span id="scrturn"></span> <span id="scracc" class="scr-acc"></span></div>
     <div id="scrfrow" class="scr-frow" hidden>
       <button id="scrfollow" class="scr-sw" role="switch" aria-checked="true"><span class="trk"><span class="knb"></span></span>Follow compass</button>

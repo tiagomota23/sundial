@@ -673,7 +673,8 @@ function scrDraw(){
   var key=placeKey(p)+'|scr'+L.rot; if(!cache[key]) cache[key]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick,inner:ORD.inner,dir:ORD.dir,side:L.side,rot:L.rot,screen:true});
   $('scr').classList.toggle('land',L.land);
   var now=new Date(), s=SunDial.sunPos(now,p.lat,p.lng), extra='';
-  if(SCR.shadow&&s.alt>0.5){var e=SunDial.P(s.shadow,100); extra='<line id="scrshadow" x1="0" y1="0" x2="'+e[0].toFixed(2)+'" y2="'+e[1].toFixed(2)+'" stroke="#000" stroke-width="2.5" opacity=".45" stroke-linecap="round"/>';}
+  // computed shadow, when shown: dark by day; at night the gray line pointing away from the sun (as on the main dial)
+  if(SCR.shadow){var e=SunDial.P(s.shadow,100), day=s.alt>0.5; extra='<line id="scrshadow" data-night="'+(day?0:1)+'" x1="0" y1="0" x2="'+e[0].toFixed(2)+'" y2="'+e[1].toFixed(2)+'" stroke="'+(day?'#000':'#8a8273')+'" stroke-width="'+(day?2.5:1.6)+'" opacity="'+(day?'.45':'1')+'" stroke-linecap="round"/>';}
   var svg=$('scrsvg'); svg.setAttribute('width',W); svg.setAttribute('height',H); svg.setAttribute('viewBox','0 0 '+W+' '+H);
   // scrpos: stick point + scale; scrrot: live follow-compass rotation; scrdial: the layout's fixed rotation
   var g='<g id="scrpos" transform="translate('+L.cx.toFixed(1)+' '+L.cy.toFixed(1)+') scale('+k.toFixed(4)+')"><g id="scrrot"><g id="scrdial" transform="rotate('+L.rot+')">'+cache[key].body+extra+'</g></g></g>';

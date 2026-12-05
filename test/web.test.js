@@ -167,6 +167,9 @@ async function liveExtras(browser, url) {
   await page.click('#circ');
   check('night: circle toggle hides the night circle', await page.locator('#nightcircle').count() === 0 && await page.locator('#nightline').count() === 1);
   await page.click('#circ');
+  await page.click('#scrbtn'); await page.click('#scrsh');
+  check('night: computed shadow in the screen dial still shown (gray, away from the sun)', await page.evaluate(() => { const l = document.getElementById('scrshadow'); return !!l && l.dataset.night === '1' && l.getAttribute('stroke') === '#8a8273'; }));
+  await page.click('#scrx');
   check('night: no clock time shown', !/\b\d{1,2}:\d{2}\b/.test(await page.innerText('main')));
   check('live extras: no page errors', errors.length === 0, errors.join(' | '));
   await ctx.close();
@@ -195,6 +198,10 @@ async function screenDial(browser, url, label, ctxOpts, place) {
   check(`${label}: half-disc fits the viewport`, land ? (R <= g.H + 0.5 && 2 * R <= g.W + 0.5) : (R <= g.W + 0.5 && 2 * R <= g.H + 0.5));
   check(`${label}: one box holds the north info and the compass aid`, await page.evaluate(() => { const b = document.getElementById('scrn'); return ['scrnt', 'scraid', 'scrcomp'].every(id => b.contains(document.getElementById(id))) && /Phone compasses can be off/.test(b.textContent); }));
   check(`${label}: labels upright`, g.texts > 20 && g.tilted === 0, `${g.texts} labels`);
+  await page.click('#scrsh');
+  check(`${label}: computed shadow shown when asked`, await page.locator('#scrshadow').count() === 1);
+  await page.click('#scrsh');
+  check(`${label}: and hidden again`, await page.locator('#scrshadow').count() === 0);
   check(`${label}: screen dial shows no clock time`, !/\b\d{1,2}:\d{2}\b/.test(await page.innerText('#scr')));
   await page.click('#scrx');
   check(`${label}: exit button closes the screen dial`, await page.isHidden('#scr'));

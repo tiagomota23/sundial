@@ -314,6 +314,55 @@ async function compassAid(browser, url) {
   await ctx.close();
 }
 
+// follow compass: the drawn dial turns about the stick so its N stays on true north
+async function followCompass(browser, url) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
+  await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
+  await ctx.addInitScript(() => { delete window.DeviceOrientationEvent.requestPermission; });
+  const page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.clock.setFixedTime(new Date('2026-12-05T15:34:00Z'));
+  await page.goto(url); await page.waitForSelector('#d #dialbody path'); await page.click('#scrbtn');
+  const t = (await page.textContent('#scrn')).match(/([\d.]+)° ([EW])/), decl = (+t[1]) * (t[2] === 'E' ? -1 : 1);
+  const fire = (props) => page.evaluate(p => { const e = new Event('deviceorientationabsolute'); for (const k in p) Object.defineProperty(e, k, { value: p[k] }); window.dispatchEvent(e); }, props);
+  const atDiff = (d, extra) => fire(Object.assign({ alpha: (720 - (270 - d - decl)) % 360, beta: 0, gamma: 0, absolute: true }, extra || {}));   // portrait target 270
+  const geo = () => page.evaluate(() => {
+    const d = document.getElementById('scrdial'), m = d.getCTM(), map = (x, y) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f];
+    const c = map(0, 0), n = map(0, -100), rot = +((document.getElementById('scrrot').getAttribute('transform') || 'rotate(0)').match(/rotate\(([-\d.]+)\)/) || [0, 0])[1];
+    const tilted = [...d.querySelectorAll('text')].filter(t => { const q = t.getCTM(); return Math.abs(q.b) > 1e-6 * Math.abs(q.a) || q.a <= 0; }).length;
+    const a = document.getElementById('scraid'), sv = document.querySelector('#scrarrow svg');
+    return { c, north: (Math.atan2(n[0] - c[0], -(n[1] - c[1])) * 180 / Math.PI + 360) % 360, rot, tilted, H: innerHeight, green: document.getElementById('scrn').classList.contains('green'), sweep: sv ? +sv.dataset.sweep : null, turn: a.dataset.turn };
+  });
+  const settle = () => page.waitForTimeout(700);
+  for (let i = 0; i < 3; i++) await atDiff(40);
+  await settle();
+  let g = await geo();
+  check('follow: dial turns by the deviation (+40° clockwise on screen)', Math.abs(g.rot - 40) < 0.5 && Math.abs(g.north - 130) < 0.5, `rotation ${g.rot}, N at ${g.north.toFixed(1)}° on screen`);
+  check('follow: stick point stays at the left-edge midpoint', Math.abs(g.c[0]) < 0.5 && Math.abs(g.c[1] - g.H / 2) < 0.5);
+  check('follow: labels stay upright', g.tilted === 0);
+  check('follow: arc arrow still guides (40°, not green)', g.sweep === 40 && g.turn === 'cw' && !g.green);
+  check('follow: Follow compass on, Lock and note shown', await page.getAttribute('#scrfollow', 'aria-checked') === 'true' && await page.isVisible('#scrlock') && /exactly the north half/.test(await page.textContent('#scrfnote')));
+  await page.click('#scrlock');
+  for (let i = 0; i < 25; i++) await atDiff(10);
+  await settle(); g = await geo();
+  check('follow: Lock freezes the rotation', Math.abs(g.rot - 40) < 0.5 && await page.getAttribute('#scrlock', 'aria-pressed') === 'true', `rotation ${g.rot}`);
+  await page.click('#scrlock'); await atDiff(10); await settle(); g = await geo();
+  check('follow: Unlock resumes following', Math.abs(g.rot - 10) < 0.6, `rotation ${g.rot}`);
+  for (let i = 0; i < 25; i++) await atDiff(0);
+  await settle(); g = await geo();
+  check('follow: at the ideal alignment rotation ≈ 0 and the box is green', Math.abs(g.rot) < 0.6 && g.green, `rotation ${g.rot}`);
+  await page.click('#scrfollow'); for (let i = 0; i < 25; i++) await atDiff(30);
+  await settle(); g = await geo();
+  check('follow: Follow off → fixed layout (no rotation, N to the right)', Math.abs(g.rot) < 0.05 && Math.abs(g.north - 90) < 0.5 && Math.abs(g.sweep - 30) < 0.5 && !(await page.isVisible('#scrlock')), JSON.stringify({ rot: g.rot, north: g.north, sweep: g.sweep, lock: await page.isVisible('#scrlock') }));
+  await page.click('#scrfollow'); for (let i = 0; i < 25; i++) await atDiff(30);
+  await settle();
+  await page.evaluate(() => window.dispatchEvent(new Event('compassneedscalibration')));
+  for (let i = 0; i < 25; i++) await atDiff(-20);
+  await settle(); g = await geo();
+  check('follow: calibration flag stops following (holds the last rotation)', Math.abs(g.rot - 30) < 0.6 && await page.isVisible('#scrcal'), `rotation ${g.rot}`);
+  check('follow: no page errors', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(r => server.listen(0, r));
   const url = `http://localhost:${server.address().port}/`;
@@ -332,6 +381,7 @@ async function compassAid(browser, url) {
   await screenDial(browser, url, 'iPhone landscape', iphoneL);
   await screenDial(browser, url, 'Sydney, iPhone landscape', iphoneL, { name: 'Sydney', cc: 'AU', lat: -33.8688, lng: 151.2093, tz: 'Australia/Sydney' });
   await compassAid(browser, url);
+  await followCompass(browser, url);
   {
     const ctxD = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
     await ctxD.route('https://archive-api.open-meteo.com/**', r => r.abort());

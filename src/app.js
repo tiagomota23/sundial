@@ -203,7 +203,8 @@ function scrDraw(){
   var now=new Date(), s=SunDial.sunPos(now,p.lat,p.lng), extra='';
   if(SCR.shadow&&s.alt>0.5){var e=SunDial.P(s.shadow,100); extra='<line id="scrshadow" x1="0" y1="0" x2="'+e[0].toFixed(2)+'" y2="'+e[1].toFixed(2)+'" stroke="#000" stroke-width="2.5" opacity=".45" stroke-linecap="round"/>';}
   var svg=$('scrsvg'); svg.setAttribute('width',W); svg.setAttribute('height',H); svg.setAttribute('viewBox','0 0 '+W+' '+H);
-  var g='<g id="scrdial" transform="translate('+L.cx.toFixed(1)+' '+L.cy.toFixed(1)+') scale('+k.toFixed(4)+') rotate('+L.rot+')">'+cache[key].body+extra+'</g>';
+  // scrpos: stick point + scale; scrrot: live follow-compass rotation; scrdial: the layout's fixed rotation
+  var g='<g id="scrpos" transform="translate('+L.cx.toFixed(1)+' '+L.cy.toFixed(1)+') scale('+k.toFixed(4)+')"><g id="scrrot"><g id="scrdial" transform="rotate('+L.rot+')">'+cache[key].body+extra+'</g></g></g>';
   // stick point: half-circle notch on the long edge plus a cross
   var cx=L.cx, cy=L.cy;
   g+=L.land?'<g stroke="#1d1b17" fill="none" stroke-width="2"><path d="M'+(cx-16)+' '+cy+' A16 16 0 0 1 '+(cx+16)+' '+cy+'"/><path d="M'+cx+' '+cy+' V'+(cy-26)+' M'+(cx-8)+' '+(cy-8)+' H'+(cx+8)+'"/></g>'
@@ -211,7 +212,9 @@ function scrDraw(){
   g+='<circle id="scrstick" cx="'+cx+'" cy="'+cy+'" r="4" fill="#b5452b"/>';
   svg.innerHTML=g;
   // keep every label upright on the screen
-  Array.prototype.forEach.call(svg.querySelectorAll('#scrdial text'),function(t){t.setAttribute('transform','rotate('+(-L.rot)+' '+t.getAttribute('x')+' '+t.getAttribute('y')+')');});
+  SCR.labels=Array.prototype.map.call(svg.querySelectorAll('#scrdial text'),function(t){return [t,t.getAttribute('x'),t.getAttribute('y')];});
+  SCR.baseRot=L.rot; scrApplyRot();
+  $('scrfnote').textContent='The dial follows the compass. Turn the phone until the box turns green: the screen then shows exactly the '+L.edge+' half.';
   var d=p.decl;
   $('scrnt').innerHTML='<b>true '+L.half+' '+L.arrow+'</b> point the '+L.edgeName+' '+L.edge+(d!=null?'<br><small>compass: true '+L.half+' is '+Math.abs(d).toFixed(1)+'° '+((L.half==='N')===(d>=0)?'W':'E')+' of magnetic '+L.half+'</small>':'');
   var hidden=cache[key].rings.filter(function(r){return p.lat>=0?r.dec>p.lat:r.dec<p.lat;}).map(function(r){return r.name;});
@@ -219,10 +222,35 @@ function scrDraw(){
   $('scrnote').hidden=!hidden.length;
   $('scrsh').textContent=SCR.shadow?'Hide computed shadow':'Show computed shadow';
 }
+// ---- Follow compass: the drawn dial turns about the stick so its N stays on true north.
+// rotation = +diff (clockwise on screen): a phone turned diff° anticlockwise from the ideal sees the world turned diff° clockwise.
+function scrApplyRot(){
+  var r=$('scrrot'); if(!r) return;
+  r.setAttribute('transform','rotate('+SCR.rot.toFixed(2)+')');
+  var a=-((SCR.baseRot||0)+SCR.rot);   // keep every label upright on the screen
+  (SCR.labels||[]).forEach(function(l){l[0].setAttribute('transform','rotate('+a.toFixed(2)+' '+l[1]+' '+l[2]+')');});
+}
+function scrRotTo(t,force){
+  var d=((t-SCR.rotTarget)%360+540)%360-180; if(!force&&Math.abs(d)<0.5) return;   // ignore tiny changes (no jitter)
+  SCR.rotTarget=t; if(SCR.anim) return;
+  var step=function(){ var e=((SCR.rotTarget-SCR.rot)%360+540)%360-180;
+    if(Math.abs(e)<0.05){SCR.rot=SCR.rotTarget; SCR.anim=null; scrApplyRot(); return;}
+    SCR.rot+=e*0.3; scrApplyRot(); SCR.anim=requestAnimationFrame(step); };
+  SCR.anim=requestAnimationFrame(step);
+}
+function scrFollowUI(){
+  $('scrfollow').setAttribute('aria-checked',SCR.follow?'true':'false');
+  $('scrlock').setAttribute('aria-pressed',SCR.lock?'true':'false'); $('scrlock').textContent=SCR.lock?'🔒 Dial locked (tap to unlock)':'🔓 Lock dial';
+  $('scrlock').hidden=!SCR.follow; $('scrfnote').hidden=!SCR.follow;
+}
+$('scrfollow').onclick=function(){ SCR.follow=!SCR.follow; SCR.lock=false; if(!SCR.follow) scrRotTo(0,true); scrFollowUI(); };
+$('scrlock').onclick=function(){ SCR.lock=!SCR.lock; scrFollowUI(); };
 function scrOpen(){
   if(!cur) return; SCR.open=true; $('scr').hidden=false; document.documentElement.style.overflow='hidden';
   try{history.pushState({scr:1},'');}catch(e){}
   var el=$('scr'); try{var fs=el.requestFullscreen||el.webkitRequestFullscreen; if(fs){var r=fs.call(el); if(r&&r.catch) r.catch(function(){});}}catch(e){}
+  SCR.rot=0; SCR.rotTarget=0; SCR.follow=true; SCR.lock=false; if(SCR.anim){cancelAnimationFrame(SCR.anim); SCR.anim=null;}
+  $('scrfrow').hidden=true; scrFollowUI();
   scrWake(); scrDraw(); compStart(false); viewSeg();
 }
 function scrClose(fromPop){
@@ -276,6 +304,9 @@ function compReading(mag,beta,gamma,acc){
   $('scracc').textContent=acc!=null&&acc>=0?'compass ±'+Math.round(acc)+'°':'';
   $('scrdiag').textContent='magnetic '+mag.toFixed(1)+'° · accuracy '+(acc==null?'n/a':(acc<0?'invalid':'±'+acc.toFixed(0)+'°'))+' · declination '+(decl>=0?'+':'')+decl.toFixed(1)+'° · true '+tr.toFixed(1)+'° (smoothed '+h.toFixed(1)+'°) · screen angle '+ang+'°'+(typeof window.orientation==='number'?' (window.orientation '+window.orientation+'°)':'')+' · screen top '+top.toFixed(1)+'° · target '+L.target+'° · diff '+(diff>=0?'+':'')+diff.toFixed(1)+'° · spread '+spread.toFixed(1)+'°';
   aid.dataset.diff=diff.toFixed(2); aid.dataset.heading=h.toFixed(2); aid.dataset.target=String(L.target);
+  $('scrfrow').hidden=false;
+  var flat=!(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15));
+  if(SCR.follow&&!SCR.lock&&!cal&&flat) scrRotTo(diff);   // calibration flagged or tilted: hold the last good rotation
   if(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15)){SCR.aligned=false; $('scrn').classList.remove('green'); aid.classList.remove('ok'); $('scrarrow').textContent='▭'; $('scrturn').textContent='lay the phone flat'; aid.setAttribute('aria-label','lay the phone flat'); return;}
   // aligned: enter within ±2°, leave beyond ±3° (no flicker at the edge); the whole box turns green
   var ok=Math.abs(diff)<=(SCR.aligned?3:2); SCR.aligned=ok&&!cal; aid.classList.toggle('ok',SCR.aligned); $('scrn').classList.toggle('green',SCR.aligned);

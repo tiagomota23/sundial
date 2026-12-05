@@ -224,8 +224,8 @@
 <text x="-96.8" y="0" font-size="3.2" text-anchor="middle" dominant-baseline="central" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">W</text>
 <text x="5.5" y="92" font-size="4" font-weight="bold" fill="#b5452b" font-family="Helvetica,Arial,sans-serif">S</text>
 <line x1="0.21" y1="22.00" x2="0.94" y2="99.00" stroke="#2f5d8a" stroke-width="0.35" stroke-dasharray="2 1"/>
-<text x="-4.55" y="97.10" font-size="2.3" font-weight="bold" text-anchor="end" fill="#2f5d8a" font-family="Helvetica,Arial,sans-serif">compass S</text>
-<text x="-4.55" y="99.90" font-size="1.9" text-anchor="end" fill="#2f5d8a" font-family="Helvetica,Arial,sans-serif">0.5° E of true S</text>
+<text x="-5.50" y="89.80" font-size="2.3" font-weight="bold" text-anchor="end" fill="#2f5d8a" stroke="#fffdf8" stroke-width="0.8" paint-order="stroke" font-family="Helvetica,Arial,sans-serif">compass S</text>
+<text x="-5.50" y="92.60" font-size="1.9" text-anchor="end" fill="#2f5d8a" stroke="#fffdf8" stroke-width="0.7" paint-order="stroke" font-family="Helvetica,Arial,sans-serif">0.5° E of true S</text>
 <circle cx="0" cy="0" r="2.5" fill="none" stroke="#1d1b17" stroke-width="0.3"/>
 <path d="M-5 0H-3M3 0H5M0 -5V-3M0 3V5" stroke="#1d1b17" stroke-width="0.3"/>
 <text x="0" y="-11" font-size="2.6" text-anchor="middle" fill="#8a8273" font-family="Helvetica,Arial,sans-serif">Castelo de Bode</text>

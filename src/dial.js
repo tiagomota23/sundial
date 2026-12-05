@@ -122,10 +122,12 @@ var SunDial = (function(){
     out.push('<text x="5.5" y="92" font-size="4" font-weight="bold" fill="'+accent+'" font-family="Helvetica,Arial,sans-serif">S</text>');
     // compass (magnetic) south = true south + declination (negative = west)
     if(opts.decl!=null){
-      var mb=180+opts.decl, m1=P(mb,R_IN+2), m2=P(mb,99), ml=P(mb,99.6), sideX=opts.decl<0?-1:1;
+      var mb=180+opts.decl, m1=P(mb,R_IN+2), m2=P(mb,99), ml=P(mb,91), sideX=opts.decl<0?-1:1;
+      // label inside the January band beside the compass line; between line and arrow when the line is far out, so it never reaches the rim, the arrow or the month labels
+      var mx=ml[0], la=(mx<=-21||(mx>8&&mx<21))?'start':'end', lx=Math.abs(mx)<=8?Math.min(mx,0)-5.5:(la==='start'?mx+3:mx-3);
       out.push('<line x1="'+f(m1[0])+'" y1="'+f(m1[1])+'" x2="'+f(m2[0])+'" y2="'+f(m2[1])+'" stroke="#2f5d8a" stroke-width="0.35" stroke-dasharray="2 1"/>');
-      out.push('<text x="'+f(ml[0]-5.5)+'" y="'+f(ml[1]-2.5)+'" font-size="2.3" font-weight="bold" text-anchor="end" fill="#2f5d8a" font-family="Helvetica,Arial,sans-serif">compass S</text>');
-      out.push('<text x="'+f(ml[0]-5.5)+'" y="'+f(ml[1]+0.3)+'" font-size="1.9" text-anchor="end" fill="#2f5d8a" font-family="Helvetica,Arial,sans-serif">'+Math.abs(opts.decl).toFixed(1)+'° '+(opts.decl<0?'E':'W')+' of true S</text>');
+      out.push('<text x="'+f(lx)+'" y="'+f(ml[1]-1.2)+'" font-size="2.3" font-weight="bold" text-anchor="'+la+'" fill="#2f5d8a" stroke="#fffdf8" stroke-width="0.8" paint-order="stroke" font-family="Helvetica,Arial,sans-serif">compass S</text>');
+      out.push('<text x="'+f(lx)+'" y="'+f(ml[1]+1.6)+'" font-size="1.9" text-anchor="'+la+'" fill="#2f5d8a" stroke="#fffdf8" stroke-width="0.7" paint-order="stroke" font-family="Helvetica,Arial,sans-serif">'+Math.abs(opts.decl).toFixed(1)+'° '+(opts.decl<0?'E':'W')+' of true S</text>');
     }
     var stick=opts.stick;
     out.push('<circle cx="0" cy="0" r="2.5" fill="none" stroke="'+ink+'" stroke-width="0.3"/>');

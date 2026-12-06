@@ -53,6 +53,13 @@ svg{width:100%;height:auto;display:block}
 .scr.land .scr-nopen{right:auto;left:calc(50% + 14px);top:8px}
 .scr-nopen.green{background:#1d7a33!important;color:#fff!important;border-color:#0f5221!important}
 #scrnt{padding-right:28px}
+.scr-sunp{flex-basis:100%;background:#fff;border:2px solid #1d1b17;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:bold;display:flex;flex-direction:column;gap:8px}
+.scr-sunp[hidden]{display:none}
+.scr-sunbtns{display:flex;gap:8px;justify-content:flex-end}
+.scr .scr-done{background:#1d7a33!important;color:#fff!important;border-color:#0f5221!important;font-size:16px;padding:8px 22px;font-weight:bold}
+.scr-sunok{font-weight:bold;color:#1d7a33;font-size:12px}
+.scr-n.green .scr-sunok{color:#fff}
+.scr.dark .scr-sunp{background:#1b1a17;color:#ece6d8;border-color:#5a5345}
 .scr-dim{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:1}
 .scr.dark .scr-n:not(.green){background:#1b1a17;color:#ece6d8;border-color:#5a5345}
 .scr.dark .scr-n:not(.green) .scr-warn,.scr.dark .scr-n:not(.green) .scr-acc,.scr.dark .scr-n:not(.green) small{color:#c3bba8}
@@ -157,6 +164,7 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
     <button id="scrnx" class="scr-nx" aria-label="Close this box" hidden>✕</button>
     <div id="scrnt"><b>true N →</b> point the right edge north</div>
     <div id="scrloc" class="scr-loc" hidden></div>
+    <div id="scrsunok" class="scr-sunok" hidden></div>
     <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow" aria-hidden="true"></span> <span id="scrturn"></span> <span id="scracc" class="scr-acc"></span></div>
     <div id="scrfrow" class="scr-frow" hidden>
       <span class="scr-lbl">Dial</span><div class="scr-seg" role="group" aria-label="Dial"><button id="scrmfollow" class="on" aria-pressed="true">Follow</button><button id="scrmhold" aria-pressed="false">Hold</button></div>
@@ -170,8 +178,11 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
   </div>
   <button id="scrnopen" class="scr-nopen" hidden>🧭 Show box</button>
   <div class="scr-bar" id="scrbar">
+    <div id="scrsunp" class="scr-sunp" hidden><div>Stick on the mark and upright. Turn the phone until the stick's shadow lies exactly on the bold line, then tap Done.</div>
+      <div class="scr-sunbtns"><button id="scrsuncancel">Cancel</button><button id="scrsundone" class="scr-done">Done</button></div></div>
     <div class="scr-bgrp"><span class="scr-lbl">Light</span><div class="scr-seg" role="group" aria-label="Screen light" id="scrlight"><button data-l="100" class="on">100%</button><button data-l="70">70%</button><button data-l="40">40%</button><button data-l="10">10%</button></div></div>
     <div class="scr-bgrp"><span class="scr-lbl">Show</span><div class="scr-seg" role="group" aria-label="Show"><button id="scrmyear" class="on">Year</button><button id="scrmtoday">Today</button></div></div>
+    <button id="scrsunbtn" hidden>☀︎ Align by the sun</button>
     <button id="scrsh">Show computed shadow</button>
     <div class="scr-bhint">For a stronger shadow also lower the phone's brightness (Control Centre / quick settings).</div>
   </div>

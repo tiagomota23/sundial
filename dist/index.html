@@ -53,6 +53,13 @@ svg{width:100%;height:auto;display:block}
 .scr.land .scr-nopen{right:auto;left:calc(50% + 14px);top:8px}
 .scr-nopen.green{background:#1d7a33!important;color:#fff!important;border-color:#0f5221!important}
 #scrnt{padding-right:28px}
+.scr-sunp{flex-basis:100%;background:#fff;border:2px solid #1d1b17;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:bold;display:flex;flex-direction:column;gap:8px}
+.scr-sunp[hidden]{display:none}
+.scr-sunbtns{display:flex;gap:8px;justify-content:flex-end}
+.scr .scr-done{background:#1d7a33!important;color:#fff!important;border-color:#0f5221!important;font-size:16px;padding:8px 22px;font-weight:bold}
+.scr-sunok{font-weight:bold;color:#1d7a33;font-size:12px}
+.scr-n.green .scr-sunok{color:#fff}
+.scr.dark .scr-sunp{background:#1b1a17;color:#ece6d8;border-color:#5a5345}
 .scr-dim{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:1}
 .scr.dark .scr-n:not(.green){background:#1b1a17;color:#ece6d8;border-color:#5a5345}
 .scr.dark .scr-n:not(.green) .scr-warn,.scr.dark .scr-n:not(.green) .scr-acc,.scr.dark .scr-n:not(.green) small{color:#c3bba8}
@@ -157,6 +164,7 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
     <button id="scrnx" class="scr-nx" aria-label="Close this box" hidden>✕</button>
     <div id="scrnt"><b>true N →</b> point the right edge north</div>
     <div id="scrloc" class="scr-loc" hidden></div>
+    <div id="scrsunok" class="scr-sunok" hidden></div>
     <div id="scraid" class="scr-aid" hidden><span id="scrarrow" class="scr-arrow" aria-hidden="true"></span> <span id="scrturn"></span> <span id="scracc" class="scr-acc"></span></div>
     <div id="scrfrow" class="scr-frow" hidden>
       <span class="scr-lbl">Dial</span><div class="scr-seg" role="group" aria-label="Dial"><button id="scrmfollow" class="on" aria-pressed="true">Follow</button><button id="scrmhold" aria-pressed="false">Hold</button></div>
@@ -170,8 +178,11 @@ apply(); document.addEventListener('DOMContentLoaded',function(){apply();documen
   </div>
   <button id="scrnopen" class="scr-nopen" hidden>🧭 Show box</button>
   <div class="scr-bar" id="scrbar">
+    <div id="scrsunp" class="scr-sunp" hidden><div>Stick on the mark and upright. Turn the phone until the stick's shadow lies exactly on the bold line, then tap Done.</div>
+      <div class="scr-sunbtns"><button id="scrsuncancel">Cancel</button><button id="scrsundone" class="scr-done">Done</button></div></div>
     <div class="scr-bgrp"><span class="scr-lbl">Light</span><div class="scr-seg" role="group" aria-label="Screen light" id="scrlight"><button data-l="100" class="on">100%</button><button data-l="70">70%</button><button data-l="40">40%</button><button data-l="10">10%</button></div></div>
     <div class="scr-bgrp"><span class="scr-lbl">Show</span><div class="scr-seg" role="group" aria-label="Show"><button id="scrmyear" class="on">Year</button><button id="scrmtoday">Today</button></div></div>
+    <button id="scrsunbtn" hidden>☀︎ Align by the sun</button>
     <button id="scrsh">Show computed shadow</button>
     <div class="scr-bhint">For a stronger shadow also lower the phone's brightness (Control Centre / quick settings).</div>
   </div>
@@ -601,7 +612,7 @@ function setPlace(p,save){
   if(pre){p.temps=pre.temps;p.tsrc=pre.tsrc;}
   p.decl=declAt(p.lat,p.lng,new Date());
   p.stick=SunDial.stickFor(p.lat);
-  cur=p; $('results').innerHTML=''; $('q').value=''; refreshOrd(p.tz); orderUI();
+  cur=p; $('results').innerHTML=''; $('q').value=''; refreshOrd(p.tz); orderUI(); if(typeof SCR!=='undefined'&&SCR){SCR.sunOff=null; var so=$('scrsunok'); if(so) so.hidden=true;}
   if(save){try{localStorage.setItem('sundial-place',JSON.stringify({name:p.name,cc:p.cc,lat:p.lat,lng:p.lng,tz:p.tz}));}catch(e){}}
   document.querySelectorAll('.preset').forEach(function(b){b.classList.toggle('on',PRESETS[+b.dataset.i]&&placeKey(PRESETS[+b.dataset.i])===placeKey(p));});
   info(); draw();
@@ -746,7 +757,9 @@ function scrDraw(){
   $('scr').classList.toggle('land',L.land);
   var now=new Date(), s=SunDial.sunPos(now,p.lat,p.lng), extra='';
   // computed shadow, when shown: dark by day; at night the gray line pointing away from the sun (as on the main dial)
-  if(SCR.shadow){var e=SunDial.P(s.shadow,100), day=s.alt>0.5; extra='<line id="scrshadow" data-night="'+(day?0:1)+'" x1="0" y1="0" x2="'+e[0].toFixed(2)+'" y2="'+e[1].toFixed(2)+'" stroke="'+(day?'#000':'#8a8273')+'" stroke-width="'+(day?2.5:1.6)+'" opacity="'+(day?'.45':'1')+'" stroke-linecap="round"/>';}
+  if(SCR.sunMode&&s.alt>0.5){var e0=SunDial.P(s.shadow,100), xy0='x1="0" y1="0" x2="'+e0[0].toFixed(2)+'" y2="'+e0[1].toFixed(2)+'"';
+    extra+='<line '+xy0+' stroke="#fff" stroke-width="6" stroke-linecap="round"/><line id="scrsunline" '+xy0+' stroke="#000" stroke-width="3" stroke-linecap="round"/>';}
+  else if(SCR.shadow){var e=SunDial.P(s.shadow,100), day=s.alt>0.5; extra='<line id="scrshadow" data-night="'+(day?0:1)+'" x1="0" y1="0" x2="'+e[0].toFixed(2)+'" y2="'+e[1].toFixed(2)+'" stroke="'+(day?'#000':'#8a8273')+'" stroke-width="'+(day?2.5:1.6)+'" opacity="'+(day?'.45':'1')+'" stroke-linecap="round"/>';}
   var svg=$('scrsvg'); svg.setAttribute('width',W); svg.setAttribute('height',H); svg.setAttribute('viewBox','0 0 '+W+' '+H);
   // scrpos: stick point + scale; scrrot: live follow-compass rotation; scrdial: the layout's fixed rotation
   var body=cache[key].body;
@@ -769,6 +782,8 @@ function scrDraw(){
   $('scrnote').textContent=hidden.length?'In '+hidden.join(', ')+' the noon shadow falls on the half not shown.':'';
   $('scrnote').hidden=!hidden.length;
   $('scrsh').textContent=SCR.shadow?'Hide computed shadow':'Show computed shadow';
+  $('scrsunbtn').hidden=!(s.alt>=5)||SCR.sunMode;   // the sun must be clearly up
+  if(SCR.sunMode&&s.alt<5) sunCancel();
 }
 // ---- Follow compass: the drawn dial turns about the stick so its N stays on true north.
 // rotation = +diff (clockwise on screen): a phone turned diff° anticlockwise from the ideal sees the world turned diff° clockwise.
@@ -798,6 +813,22 @@ function scrLight(l){ l=[100,70,40,10].indexOf(l)>=0?l:100; SCR.light=l; $('scrd
   Array.prototype.forEach.call($('scrlight').querySelectorAll('button'),function(b){b.classList.toggle('on',+b.dataset.l===l);}); }
 try{scrLight(+(localStorage.getItem('sundial-scrlight')||100));}catch(e){scrLight(100);}
 Array.prototype.forEach.call($('scrlight').querySelectorAll('button'),function(b){b.onclick=function(){scrLight(+b.dataset.l); try{localStorage.setItem('sundial-scrlight',String(SCR.light));}catch(e){}};});
+// ---- Align by the sun: Hold at rotation 0, bold computed shadow; the user turns the phone until the stick's real
+// shadow lies on it, then Done. The phone is then truly aligned, and the compass error is kept as sunOff.
+function sunStart(){
+  SCR.sunPrev={hold:SCR.hold, rot:SCR.rotTarget};
+  SCR.sunMode=true; SCR.hold=true; scrFollowUI(); scrRotTo(0,true);
+  $('scrsunp').hidden=false; clearInterval(SCR.sunTimer); SCR.sunTimer=setInterval(scrDraw,5000); scrDraw();
+}
+function sunEnd(){ SCR.sunMode=false; clearInterval(SCR.sunTimer); $('scrsunp').hidden=true; }
+function sunCancel(){ if(!SCR.sunMode) return; var pv=SCR.sunPrev||{hold:false,rot:0}; sunEnd(); SCR.hold=pv.hold; scrFollowUI(); scrRotTo(pv.rot,true); scrDraw(); }
+function sunDone(){
+  var L=scrLayout(cur), msg='Aligned by the sun ✓';
+  if(SCR.lastRawTop!=null){ SCR.sunOff=((L.target-SCR.lastRawTop)%360+540)%360-180; msg+=' — compass was off by '+Math.abs(SCR.sunOff).toFixed(0)+'°'; }
+  sunEnd(); SCR.hold=true; scrFollowUI(); scrRotTo(0,true);
+  $('scrsunok').textContent=msg; $('scrsunok').hidden=false; scrDraw();
+}
+$('scrsunbtn').onclick=sunStart; $('scrsundone').onclick=sunDone; $('scrsuncancel').onclick=sunCancel;
 // Show: Year (the full dial) | Today (today's hour rays only); remembered
 try{SCR.today=localStorage.getItem('sundial-scrmode')==='today';}catch(e){SCR.today=false;}
 $('scrmyear').onclick=function(){SCR.today=false; try{localStorage.setItem('sundial-scrmode','year');}catch(e){} scrDraw();};
@@ -808,7 +839,7 @@ function scrOpen(){
   if(!cur) return; SCR.open=true; $('scr').hidden=false; document.documentElement.style.overflow='hidden';
   try{history.pushState({scr:1},'');}catch(e){}
   var el=$('scr'); try{var fs=el.requestFullscreen||el.webkitRequestFullscreen; if(fs){var r=fs.call(el); if(r&&r.catch) r.catch(function(){});}}catch(e){}
-  SCR.rot=0; SCR.rotTarget=0; SCR.hold=false; if(SCR.anim){cancelAnimationFrame(SCR.anim); SCR.anim=null;}
+  SCR.rot=0; SCR.rotTarget=0; SCR.hold=false; SCR.sunOff=null; SCR.sunMode=false; $('scrsunp').hidden=true; $('scrsunok').hidden=true; $('scraid').dataset.sunoff=''; if(SCR.anim){cancelAnimationFrame(SCR.anim); SCR.anim=null;}
   $('scrfrow').hidden=true; scrFollowUI();
   SCR.wasAligned=false; $('scrnx').hidden=true; $('scrn').hidden=false; $('scrnopen').hidden=true; $('scrnopen').classList.remove('green');
   scrWake(); scrDraw(); compStart(false); viewSeg(); scrLocate();
@@ -825,7 +856,7 @@ function scrLocate(){
   try{ navigator.geolocation.getCurrentPosition(function(pos){
       if(done||id!==SCR.locId||!SCR.open) return; done=true; clearTimeout(g);
       var la=pos.coords.latitude, lo=pos.coords.longitude;
-      if(!cur||Math.abs(cur.lat-la)>1e-4||Math.abs(cur.lng-lo)>1e-4){ placeFromCoords(la,lo); SCR.head=null; SCR.recent=[]; scrDraw(); }
+      if(!cur||Math.abs(cur.lat-la)>1e-4||Math.abs(cur.lng-lo)>1e-4){ placeFromCoords(la,lo); SCR.head=null; SCR.recent=[]; SCR.sunOff=null; $('scrsunok').hidden=true; scrDraw(); }
       line.textContent='Using your location: '+cur.name; line.hidden=false;
     },fail,{timeout:8000,maximumAge:600000}); }catch(e){fail();}
 }
@@ -833,7 +864,7 @@ function scrClose(fromPop){
   if(!SCR.open) return; SCR.open=false; $('scr').hidden=true; document.documentElement.style.overflow='';
   try{if(document.fullscreenElement&&document.exitFullscreen) document.exitFullscreen().catch(function(){});}catch(e){}
   try{if(SCR.wake) SCR.wake.release().catch(function(){});}catch(e){} SCR.wake=null;
-  compStop(); viewSeg();
+  compStop(); viewSeg(); SCR.sunOff=null; SCR.sunMode=false; clearInterval(SCR.sunTimer);
   if(!fromPop){try{if(history.state&&history.state.scr) history.back();}catch(e){}}
 }
 function scrWake(){try{if(navigator.wakeLock&&navigator.wakeLock.request) navigator.wakeLock.request('screen').then(function(l){SCR.wake=l;},function(){});}catch(e){}}
@@ -896,14 +927,17 @@ function compReading(mag,beta,gamma,acc){
   SCR.recent=(SCR.recent||[]).concat([[Math.cos(a),Math.sin(a)]]).slice(-16);
   var mx=0,my=0; SCR.recent.forEach(function(v){mx+=v[0];my+=v[1];}); var Rl=Math.hypot(mx,my)/SCR.recent.length, spread=Math.sqrt(-2*Math.log(Math.max(Rl,1e-9)))*180/Math.PI;
   // h: true heading of the device's natural top; the screen's top points h + screen-orientation angle
-  var ang=scrAngle(), h=(Math.atan2(SCR.head.y,SCR.head.x)*180/Math.PI+360)%360, L=scrLayout(cur), top=(h+ang)%360;
+  // sunOff (set by "Align by the sun"): correction added to the compass-derived screen-top heading,
+  // = target − raw heading at the moment the real shadow matched the computed one (negative when the compass read too high)
+  var ang=scrAngle(), h=(Math.atan2(SCR.head.y,SCR.head.x)*180/Math.PI+360)%360, L=scrLayout(cur), rawTop=(h+ang)%360, top=((rawTop+(SCR.sunOff||0))%360+360)%360;
+  SCR.lastRawTop=rawTop;
   var diff=((L.target-top)%360+540)%360-180;   // + = turn clockwise (right) seen from above
   var aid=$('scraid'); aid.hidden=false;
   var cal=SCR.needCal||(acc!=null&&(acc<0||acc>15))||(SCR.recent.length>=10&&spread>15);
   $('scrcal').hidden=!cal; aid.classList.toggle('cal',cal);
   $('scracc').textContent=acc!=null&&acc>=0?'compass ±'+Math.round(acc)+'°':'';
-  $('scrdiag').textContent='magnetic '+mag.toFixed(1)+'° · accuracy '+(acc==null?'n/a':(acc<0?'invalid':'±'+acc.toFixed(0)+'°'))+' · declination '+(decl>=0?'+':'')+decl.toFixed(1)+'° · true '+tr.toFixed(1)+'° (smoothed '+h.toFixed(1)+'°) · screen angle '+ang+'°'+(typeof window.orientation==='number'?' (window.orientation '+window.orientation+'°)':'')+' · screen top '+top.toFixed(1)+'° · target '+L.target+'° · diff '+(diff>=0?'+':'')+diff.toFixed(1)+'° · spread '+spread.toFixed(1)+'°';
-  aid.dataset.diff=diff.toFixed(2); aid.dataset.heading=h.toFixed(2); aid.dataset.target=String(L.target);
+  $('scrdiag').textContent='magnetic '+mag.toFixed(1)+'° · accuracy '+(acc==null?'n/a':(acc<0?'invalid':'±'+acc.toFixed(0)+'°'))+' · declination '+(decl>=0?'+':'')+decl.toFixed(1)+'° · true '+tr.toFixed(1)+'° (smoothed '+h.toFixed(1)+'°) · screen angle '+ang+'°'+(typeof window.orientation==='number'?' (window.orientation '+window.orientation+'°)':'')+' · screen top '+top.toFixed(1)+'° · target '+L.target+'° · diff '+(diff>=0?'+':'')+diff.toFixed(1)+'° · spread '+spread.toFixed(1)+'°'+(SCR.sunOff!=null?' · sun offset '+(SCR.sunOff>=0?'+':'')+SCR.sunOff.toFixed(1)+'°':'');
+  aid.dataset.diff=diff.toFixed(2); aid.dataset.heading=h.toFixed(2); aid.dataset.target=String(L.target); aid.dataset.sunoff=SCR.sunOff==null?'':SCR.sunOff.toFixed(2);
   $('scrfrow').hidden=false;
   var flat=!(typeof beta==='number'&&typeof gamma==='number'&&(Math.abs(beta)>15||Math.abs(gamma)>15));
   if(!SCR.hold&&!cal&&flat) scrRotTo(diff);   // calibration flagged or tilted: hold the last good rotation

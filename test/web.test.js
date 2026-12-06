@@ -558,7 +558,7 @@ async function controlsBar(browser, url) {
     const boxes = () => page.evaluate(() => {
       const r = id => { const e = document.getElementById(id); if (!e || e.hidden || getComputedStyle(e).display === 'none') return null; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
       const st = document.getElementById('scrstick').getBoundingClientRect(), sx = (st.left + st.right) / 2, sy = (st.top + st.bottom) / 2;
-      const targets = [...document.querySelectorAll('#scrbar button')].map(b => { const q = b.getBoundingClientRect(); return Math.min(q.width, q.height); });
+      const targets = [...document.querySelectorAll('#scrbar button')].filter(b => b.getClientRects().length).map(b => { const q = b.getBoundingClientRect(); return Math.min(q.width, q.height); });
       return { bar: r('scrbar'), box: r('scrn'), exit: r('scrx'), chip: r('scrnopen'), stick: { l: sx - 24, t: sy - 24, r: sx + 24, b: sy + 24 }, W: innerWidth, H: innerHeight, minTarget: Math.min(...targets) };
     });
     const hit = (a, b) => a && b && a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
@@ -572,6 +572,57 @@ async function controlsBar(browser, url) {
     check(`bar ${n}: with the box closed, Light, Show and shadow stay visible and clickable, clear of the chip`, usable && !hit(g.bar, g.chip) && !hit(g.bar, g.exit) && !hit(g.bar, g.stick));
     await ctx.close();
   }
+}
+
+// align by the sun: Hold at rotation 0 + bold computed shadow; Done records the compass error (sunOff)
+// Convention: sunOff = target − raw compass-derived screen-top heading at Done; it is added to every later heading.
+// A compass reading 14° too high (raw top 284° when the phone is truly at 270°) gives sunOff = −14°.
+async function sunAlign(browser, url) {
+  const errors = [];
+  const mk = async (iso) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
+    await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
+    await ctx.addInitScript(() => { delete window.DeviceOrientationEvent.requestPermission; });
+    const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message));
+    await page.clock.setFixedTime(new Date(iso)); await page.goto(url); await page.waitForSelector('#d #dialbody path'); await page.click('#scrbtn');
+    return { ctx, page };
+  };
+  let { ctx, page } = await mk('2026-12-05T22:00:00Z');
+  check('sun align: button hidden at night', !(await page.isVisible('#scrsunbtn')));
+  await ctx.close();
+  ({ ctx, page } = await mk('2026-12-05T13:00:00Z'));
+  const t = (await page.textContent('#scrn')).match(/([\d.]+)° ([EW])/), decl = (+t[1]) * (t[2] === 'E' ? -1 : 1);
+  const atRaw = (top) => page.evaluate(a => { const e = new Event('deviceorientationabsolute'); for (const [k, v] of Object.entries({ alpha: a, beta: 0, gamma: 0, absolute: true })) Object.defineProperty(e, k, { value: v }); window.dispatchEvent(e); }, (720 - (top - decl)) % 360);
+  const st = () => page.evaluate(() => { const a = document.getElementById('scraid'), r = document.getElementById('scrrot');
+    return { diff: +a.dataset.diff, sunoff: a.dataset.sunoff, green: document.getElementById('scrn').classList.contains('green'), rot: +((r.getAttribute('transform') || 'rotate(0)').match(/rotate\(([-\d.]+)\)/) || [0, 0])[1],
+      hold: document.getElementById('scrmhold').classList.contains('on'), line: !!document.getElementById('scrsunline'), panel: !document.getElementById('scrsunp').hidden, ok: document.getElementById('scrsunok').hidden ? '' : document.getElementById('scrsunok').textContent }; });
+  const settle = () => page.waitForTimeout(700);
+  // the phone is truly aligned, but the compass reads 14° high
+  for (let i = 0; i < 20; i++) await atRaw(284);
+  await settle();
+  let g = await st();
+  check('sun align: before, the compass says 14° off (follow turns the dial by −14°)', Math.abs(g.diff + 14) < 0.2 && Math.abs(g.rot + 14) < 0.6, JSON.stringify(g));
+  check('sun align: button shown with the sun up, in the controls row', await page.isVisible('#scrsunbtn') && await page.evaluate(() => document.getElementById('scrbar').contains(document.getElementById('scrsunbtn'))));
+  // Cancel restores
+  await page.click('#scrsunbtn'); await settle(); g = await st();
+  check('sun align: mode forces Hold at rotation 0 and shows the bold computed shadow', g.hold && Math.abs(g.rot) < 0.05 && g.line && g.panel && /lies exactly on the bold line/.test(await page.textContent('#scrsunp')));
+  await page.click('#scrsuncancel'); await settle(); g = await st();
+  check('sun align: Cancel restores Follow and the previous rotation', !g.hold && Math.abs(g.rot + 14) < 0.6 && !g.line && !g.panel && g.sunoff === '');
+  // Done records the offset
+  await page.click('#scrsunbtn'); await settle();
+  await page.click('#scrsundone'); await atRaw(284); await settle(); g = await st();
+  check('sun align: Done records sunOff ≈ −14° and the aid now reads aligned (green)', Math.abs(+g.sunoff + 14) < 0.2 && Math.abs(g.diff) < 0.2 && g.green && /Aligned by the sun ✓ — compass was off by 14°/.test(g.ok), JSON.stringify(g));
+  check('sun align: dial left in Hold at rotation 0', g.hold && Math.abs(g.rot) < 0.05);
+  check('sun align: details line shows the sun offset', /sun offset -14\.0°/.test(await page.textContent('#scrdiag')));
+  // Follow applies the offset: nudge the phone 10° anticlockwise (raw top 274°) → corrected diff +10 → dial turns +10
+  await page.click('#scrmfollow');
+  for (let i = 0; i < 25; i++) await atRaw(274);
+  await settle(); g = await st();
+  check('sun align: Follow after Done applies the offset', Math.abs(g.diff - 10) < 0.3 && Math.abs(g.rot - 10) < 0.6, JSON.stringify(g));
+  check('sun align: no page errors, no clock time', errors.length === 0 && !/\b\d{1,2}:\d{2}\b/.test(await page.innerText('#scr')), errors.join(' | '));
+  await page.click('#scrx'); await page.click('#scrbtn'); g = await st();
+  check('sun align: offset reset when the screen dial is reopened', g.sunoff === '' && g.ok === '');
+  await ctx.close();
 }
 
 (async () => {
@@ -598,6 +649,7 @@ async function controlsBar(browser, url) {
   await todayMode(browser, url);
   await screenLight(browser, url);
   await controlsBar(browser, url);
+  await sunAlign(browser, url);
   {
     const ctxD = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
     await ctxD.route('https://archive-api.open-meteo.com/**', r => r.abort());

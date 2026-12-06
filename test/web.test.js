@@ -511,6 +511,37 @@ async function todayMode(browser, url) {
   await ctx.close();
 }
 
+// screen light: a black layer dims the drawn dial; the box stays readable and the green state visible
+async function screenLight(browser, url) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
+  await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
+  await ctx.addInitScript(() => { delete window.DeviceOrientationEvent.requestPermission; });
+  const page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.goto(url); await page.waitForSelector('#d #dialbody path'); await page.click('#scrbtn');
+  const op = () => page.evaluate(() => +getComputedStyle(document.getElementById('scrdim')).opacity);
+  check('light: 100% by default (no dimming)', await op() === 0);
+  await page.click('#scrlight button[data-l="40"]');
+  check('light: 40% → overlay opacity 0.6', Math.abs(await op() - 0.6) < 0.01);
+  await page.click('#scrlight button[data-l="10"]');
+  check('light: 10% → overlay opacity 0.9', Math.abs(await op() - 0.9) < 0.01);
+  await page.reload(); await page.waitForSelector('#d #dialbody path'); await page.click('#scrbtn');
+  check('light: level kept after reload', Math.abs(await op() - 0.9) < 0.01 && await page.evaluate(() => document.querySelector('#scrlight button.on').dataset.l === '10'));
+  const contrast = () => page.evaluate(() => {
+    const lum = c => { const v = c.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number).map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+    const b = document.getElementById('scrn'), cs = getComputedStyle(b), t = getComputedStyle(document.getElementById('scrnt'));
+    const [x, y] = [lum(t.color), lum(cs.backgroundColor)].sort((p, q) => q - p); return { ratio: (x + 0.05) / (y + 0.05), bg: cs.backgroundColor, above: +cs.zIndex > 1 };
+  });
+  let c = await contrast();
+  check('light: at 10% the box is dark, above the dim layer, text contrast ≥ 4.5:1', c.ratio >= 4.5 && c.above && c.bg !== 'rgb(255, 255, 255)', `${c.ratio.toFixed(1)}:1 on ${c.bg}`);
+  const t = (await page.textContent('#scrn')).match(/([\d.]+)° ([EW])/), decl = (+t[1]) * (t[2] === 'E' ? -1 : 1);
+  await page.evaluate(a => { const e = new Event('deviceorientationabsolute'); for (const [k, v] of Object.entries({ alpha: a, beta: 0, gamma: 0, absolute: true })) Object.defineProperty(e, k, { value: v }); window.dispatchEvent(e); }, (720 - (270 - decl)) % 360);
+  c = await contrast();
+  check('light: at 10% the aligned green state is still shown', await page.evaluate(() => document.getElementById('scrn').classList.contains('green')) && /rgb\(23, 106, 44\)/.test(c.bg) && c.ratio >= 4.5, `${c.bg}, ${c.ratio.toFixed(1)}:1`);
+  check('light: hint to lower the phone brightness', /lower the phone's brightness/.test(await page.textContent('#scrn')));
+  check('light: no page errors, no clock time', errors.length === 0 && !/\b\d{1,2}:\d{2}\b/.test(await page.innerText('#scr')), errors.join(' | '));
+  await ctx.close();
+}
+
 (async () => {
   await new Promise(r => server.listen(0, r));
   const url = `http://localhost:${server.address().port}/`;
@@ -533,6 +564,7 @@ async function todayMode(browser, url) {
   await arrowDirection(browser, url);
   await screenLocation(browser, url);
   await todayMode(browser, url);
+  await screenLight(browser, url);
   {
     const ctxD = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
     await ctxD.route('https://archive-api.open-meteo.com/**', r => r.abort());

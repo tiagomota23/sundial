@@ -292,6 +292,11 @@ function scrFollowUI(){
 $('scrnx').onclick=function(){ $('scrn').hidden=true; $('scrnopen').hidden=false; };
 $('scrnopen').onclick=function(){ $('scrn').hidden=false; $('scrnopen').hidden=true; };
 // Dial: Follow (turns with the compass) | Hold (keeps the current rotation)
+// Light: dim the drawn dial with a black layer (the stick's shadow shows better when the screen emits less light)
+function scrLight(l){ l=[100,70,40,10].indexOf(l)>=0?l:100; SCR.light=l; $('scrdim').style.opacity=String((1-l/100).toFixed(2)); $('scr').classList.toggle('dark',l<50);
+  Array.prototype.forEach.call($('scrlight').querySelectorAll('button'),function(b){b.classList.toggle('on',+b.dataset.l===l);}); }
+try{scrLight(+(localStorage.getItem('sundial-scrlight')||100));}catch(e){scrLight(100);}
+Array.prototype.forEach.call($('scrlight').querySelectorAll('button'),function(b){b.onclick=function(){scrLight(+b.dataset.l); try{localStorage.setItem('sundial-scrlight',String(SCR.light));}catch(e){}};});
 // Show: Year (the full dial) | Today (today's hour rays only); remembered
 try{SCR.today=localStorage.getItem('sundial-scrmode')==='today';}catch(e){SCR.today=false;}
 $('scrmyear').onclick=function(){SCR.today=false; try{localStorage.setItem('sundial-scrmode','year');}catch(e){} scrDraw();};

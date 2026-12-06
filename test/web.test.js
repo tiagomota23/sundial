@@ -121,6 +121,17 @@ async function liveExtras(browser, url) {
   check('circle toggle on brings the circle back', await page.locator('#rcircle').count() === 1 && await page.getAttribute('#circ', 'aria-checked') === 'true');
   await page.close();
 
+  // default order follows the calendar: in March, Apr by the stick and Mar at the rim; the current-month band is the outer ring
+  {
+    const pm = await ctx.newPage(); pm.on('pageerror', e => errors.push(e.message));
+    await pm.clock.setFixedTime(new Date('2026-03-10T12:00:00Z')); await pm.goto(url); await pm.waitForSelector('#d #dialbody path');
+    const r = await pm.evaluate(() => [...document.querySelectorAll('#dialbody text[font-size="2.6"]')].filter(t => /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/.test(t.textContent)).reduce((o, t) => { o[t.textContent.slice(0, 3)] = Math.hypot(+t.getAttribute('x'), +t.getAttribute('y')); return o; }, {}));
+    const band = await pm.evaluate(() => +document.getElementById('monthband').getAttribute('r'));
+    check('default order in March: Apr by the stick, Mar at the rim, increasing', Math.min(...Object.values(r)) === r.Apr && Math.max(...Object.values(r)) === r.Mar && r.Apr < r.May);
+    check('default order in March: current-month band is the outer ring', Math.abs(band - r.Mar) < 0.01);
+    await pm.close();
+  }
+
   // controls: one button per concept
   page = await open('2026-12-05T15:34:00Z');
   check('controls: month order lives in the ⚙︎ window, closed by default', !(await page.isVisible('#inner')) && await page.isVisible('#cfg'));
@@ -141,7 +152,7 @@ async function liveExtras(browser, url) {
   page = await open('2026-12-05T15:34:00Z');
   const monthR = () => page.evaluate(() => [...document.querySelectorAll('#dialbody text[font-size="2.6"]')].filter(t => /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/.test(t.textContent)).reduce((o, t) => { o[t.textContent.slice(0, 3)] = Math.hypot(+t.getAttribute('x'), +t.getAttribute('y')); return o; }, {}));
   let mr = await monthR();
-  check('default order: Jan at the inner ring, increasing', mr.Jan < mr.Feb && mr.Nov < mr.Dec && Math.min(...Object.values(mr)) === mr.Jan);
+  check('default order in December: Jan by the stick, Dec at the rim (this month outermost)', mr.Jan < mr.Feb && mr.Nov < mr.Dec && Math.min(...Object.values(mr)) === mr.Jan);
   await page.click('#cfg'); await page.selectOption('#inner', '6'); await page.click('#cfgok');
   mr = await monthR();
   check('selector Jul / increasing changes the band order', mr.Jul < mr.Aug && mr.Dec < mr.Jan && Math.max(...Object.values(mr)) === mr.Jun);
@@ -150,7 +161,14 @@ async function liveExtras(browser, url) {
   check('month order kept after reload', await page.inputValue('#inner') === '6' && mr.Jul < mr.Aug && Math.max(...Object.values(mr)) === mr.Jun);
   const circR = await page.evaluate(() => { const c = document.querySelector('#lc circle'); return c && Math.hypot(+c.getAttribute('cx'), +c.getAttribute('cy')); });
   check('reading circle sits in the current month band', circR != null && Math.abs(circR - mr.Dec) < 0.01, circR && `${circR.toFixed(2)} vs Dec ${mr.Dec.toFixed(2)}`);
-  await page.click('#cfg'); await page.selectOption('#inner', '0'); await page.click('#cfgok');
+  await page.click('#cfg');
+  check('month order: explicit choice shown as yours, Reset offered', /your choice/.test(await page.textContent('#cfgsum')) && await page.isVisible('#cfgreset'));
+  await page.click('#cfgreset');
+  mr = await monthR();
+  check('month order: Reset returns to the default (this month, Dec, at the rim)', Math.max(...Object.values(mr)) === mr.Dec && Math.min(...Object.values(mr)) === mr.Jan && /default: this month at the rim/.test(await page.textContent('#cfgsum')) && !(await page.isVisible('#cfgreset')), JSON.stringify({ max: Object.keys(mr).find(k => mr[k] === Math.max(...Object.values(mr))), min: Object.keys(mr).find(k => mr[k] === Math.min(...Object.values(mr))), sum: await page.textContent('#cfgsum'), vis: await page.isVisible('#cfgreset') }));
+  await page.click('#cfgok');
+  await page.reload(); await page.waitForSelector('#d #dialbody path');
+  check('month order: after Reset no choice is stored', await page.evaluate(() => localStorage.getItem('sundial-order-v2') === null));
   await page.close();
 
   const night = '2026-12-05T22:00:00Z';

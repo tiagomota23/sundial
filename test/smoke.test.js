@@ -31,7 +31,7 @@ function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
   check('live shadow drawn with reading circle', await page.locator('#d clipPath#lc').count() === 1);
   check('no clock time shown on page', !/\b\d{1,2}:\d{2}\b/.test(await page.innerText('main')));
 
-  // month order: default Jan at the inner ring, increasing; the selector changes it and is remembered
+  // month order: default = this month (Dec on the test date) at the rim, increasing, so Jan by the stick; the selector changes it and is remembered
   {
     const monthR = () => page.evaluate(() => [...document.querySelectorAll('#dialbody text[font-size="2.6"]')].filter(t => /^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/.test(t.textContent)).reduce((o, t) => { o[t.textContent.slice(0, 3)] = Math.hypot(+t.getAttribute('x'), +t.getAttribute('y')); return o; }, {}));
     let r = await monthR();

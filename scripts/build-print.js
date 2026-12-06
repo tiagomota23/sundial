@@ -1,6 +1,6 @@
 // A4 print sheets (SVG + PDF via rsvg-convert) for the two preset places.
 // Usage: node scripts/build-print.js [--year 2027] [--inner Jan] [--dir inc|dec] [--no-pdf]
-//   defaults: current year, January in the inner ring, months increasing outward
+//   defaults: current year; this month in the outer ring (inner = next month), months increasing outward
 // Output: print/sundial-<place>-<year>.svg / .pdf — print at 100 % ("Actual size").
 const fs = require('fs');
 const path = require('path');
@@ -12,7 +12,7 @@ const yi = process.argv.indexOf('--year');
 const YEAR = yi > 0 ? +process.argv[yi + 1] : new Date().getFullYear();
 const arg = k => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };
 const innerArg = arg('--inner'), dirArg = arg('--dir') || 'inc';
-let INNER = 0;
+let INNER = (new Date().getMonth() + 1) % 12;   // default: this month at the rim
 if (innerArg != null) { INNER = /^\d+$/.test(innerArg) ? +innerArg - 1 : SunDial.MONTHS.findIndex(m => m.toLowerCase() === innerArg.slice(0, 3).toLowerCase()); }
 if (!(INNER >= 0 && INNER < 12)) throw new Error(`--inner must be a month (Jan…Dec or 1–12), got ${innerArg}`);
 if (!/^(inc|dec)$/.test(dirArg)) throw new Error(`--dir must be inc or dec, got ${dirArg}`);

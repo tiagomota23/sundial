@@ -54,25 +54,41 @@ function showCircle(){try{return localStorage.getItem('sundial-circle')!=='off';
 function circleBtn(){$('circ').setAttribute('aria-checked',showCircle()?'true':'false');}
 $('circ').onclick=function(){try{localStorage.setItem('sundial-circle',showCircle()?'off':'on');}catch(e){} circleBtn(); if(cur) draw();};
 circleBtn();
-// month order: inner month (0–11) and direction (+1 increasing outward, −1 decreasing); default Jan, increasing
-var ORD={inner:0,dir:1};
-try{var oi=parseInt(localStorage.getItem('sundial-inner'),10); if(oi>=0&&oi<12) ORD.inner=oi; if(localStorage.getItem('sundial-dir')==='dec') ORD.dir=-1;}catch(e){}
+// month order: inner month (0–11) and direction (+1 increasing outward, −1 decreasing).
+// Default (recomputed each load and place): this month in the OUTER ring, increasing — inner = next month.
+// Only an explicit choice in the ⚙︎ Month order window is stored ('sundial-order-v2').
+var ORD_EXPL=null;
+try{
+  var ov=localStorage.getItem('sundial-order-v2');
+  if(ov){var o=JSON.parse(ov); if(o&&o.inner>=0&&o.inner<12) ORD_EXPL={inner:o.inner|0,dir:o.dir<0?-1:1};}
+  else{ // one-time migration: the old keys were written only by an explicit choice in the selector
+    var oi=parseInt(localStorage.getItem('sundial-inner'),10);
+    if(oi>=0&&oi<12){ORD_EXPL={inner:oi,dir:localStorage.getItem('sundial-dir')==='dec'?-1:1}; localStorage.setItem('sundial-order-v2',JSON.stringify(ORD_EXPL));}
+    localStorage.removeItem('sundial-inner'); localStorage.removeItem('sundial-dir');
+  }
+}catch(e){}
+function monthIn(tz){try{return +new Intl.DateTimeFormat('en-GB',{timeZone:tz||undefined,month:'numeric'}).format(new Date())-1;}catch(e){return new Date().getMonth();}}
+function defOrd(tz){return {inner:(monthIn(tz)+1)%12,dir:1};}
+var ORD=ORD_EXPL||defOrd();
+function refreshOrd(tz){ORD=ORD_EXPL||defOrd(tz);}
 function orderUI(){
   $('inner').value=String(ORD.inner); $('dir').value=ORD.dir>0?'inc':'dec';
   var t=SunDial.orderText(YEAR,ORD);
   $('ordtxt').textContent=t.centre+' at the centre → '+t.rim+' at the rim';
-  $('cfgsum').textContent=t.centre+' by the stick → '+t.rim+' at the rim.';
+  $('cfgsum').textContent=t.centre+' by the stick → '+t.rim+' at the rim'+(ORD_EXPL?' (your choice).':' (default: this month at the rim).');
+  $('cfgresetrow').hidden=!ORD_EXPL;
   $('first').textContent=t.first;
 }
 function setOrder(){
-  ORD={inner:+$('inner').value, dir:$('dir').value==='dec'?-1:1};
-  try{localStorage.setItem('sundial-inner',String(ORD.inner)); localStorage.setItem('sundial-dir',ORD.dir>0?'inc':'dec');}catch(e){}
+  ORD=ORD_EXPL={inner:+$('inner').value, dir:$('dir').value==='dec'?-1:1};
+  try{localStorage.setItem('sundial-order-v2',JSON.stringify(ORD_EXPL));}catch(e){}
   orderUI(); if(cur) draw();
 }
 $('inner').innerHTML=SunDial.MONTHS.map(function(n,i){return '<option value="'+i+'">'+n+'</option>';}).join('');
 $('inner').onchange=setOrder; $('dir').onchange=setOrder; orderUI();
 function cfgClose(){$('cfgov').classList.remove('open');}
 $('cfg').onclick=function(){$('cfgov').classList.add('open');};
+$('cfgreset').onclick=function(){ORD_EXPL=null; try{localStorage.removeItem('sundial-order-v2');}catch(e){} refreshOrd(cur&&cur.tz); orderUI(); if(cur){draw(); scrDraw();}};
 $('cfgx').onclick=cfgClose; $('cfgok').onclick=cfgClose;
 $('cfgov').addEventListener('click',function(e){if(e.target===this) cfgClose();});
 document.addEventListener('keydown',function(e){if(e.key==='Escape') cfgClose();});
@@ -84,7 +100,7 @@ function setPlace(p,save){
   if(pre){p.temps=pre.temps;p.tsrc=pre.tsrc;}
   p.decl=declAt(p.lat,p.lng,new Date());
   p.stick=SunDial.stickFor(p.lat);
-  cur=p; $('results').innerHTML=''; $('q').value='';
+  cur=p; $('results').innerHTML=''; $('q').value=''; refreshOrd(p.tz); orderUI();
   if(save){try{localStorage.setItem('sundial-place',JSON.stringify({name:p.name,cc:p.cc,lat:p.lat,lng:p.lng,tz:p.tz}));}catch(e){}}
   document.querySelectorAll('.preset').forEach(function(b){b.classList.toggle('on',PRESETS[+b.dataset.i]&&placeKey(PRESETS[+b.dataset.i])===placeKey(p));});
   info(); draw();

@@ -262,7 +262,7 @@ function scrDraw(){
   SCR.labels=Array.prototype.map.call(svg.querySelectorAll('#scrdial text'),function(t){return [t,t.getAttribute('x'),t.getAttribute('y')];});
   SCR.baseRot=L.rot; scrApplyRot();
   $('scrfnote').textContent='Follow: the dial turns with the compass. Hold: it keeps its current rotation. Turn the phone until the box turns green: the screen then shows exactly the '+L.edge+' half.';
-  var d=p.decl;
+  var d=p.decl; $('scr').style.setProperty('--barh',$('scrbar').offsetHeight+'px');
   $('scrnt').innerHTML='<b>true '+L.half+' '+L.arrow+'</b> point the '+L.edgeName+' '+L.edge+(d!=null?'<br><small>compass: true '+L.half+' is '+Math.abs(d).toFixed(1)+'° '+((L.half==='N')===(d>=0)?'W':'E')+' of magnetic '+L.half+'</small>':'');
   var hidden=cache[key].rings.filter(function(r){return p.lat>=0?r.dec>p.lat:r.dec<p.lat;}).map(function(r){return r.name;});
   $('scrnote').textContent=hidden.length?'In '+hidden.join(', ')+' the noon shadow falls on the half not shown.':'';
@@ -357,8 +357,8 @@ function compHandler(abs){
 // arc arrow = "turn the PHONE this way", seen from above: it runs clockwise on screen when diff > 0
 // (the screen top's heading must grow), anticlockwise when diff < 0. It depends only on diff, never on the
 // dial's own rotation. The arc is centred over the top and GROWS as the phone nears alignment:
-// sweep = 285° − 1.5·|diff| (≥ 15°). The head reaches ~25° past the arc's end, so the visible gap from the
-// tip back to the start stays ≥ 50° until aligned; only the aligned state closes it into a full circle.
+// sweep = 275° − 1.5·|diff| (≥ 15°). The head reaches ~25° past the arc's end, so the visible gap from the
+// tip back to the start stays ≥ 60°; nothing is drawn in the gap. Only |diff| ≤ 2° draws the closed circle.
 // phone outline drawn as the phone lies on screen: tall in portrait, wide in landscape, with a short
 // bar on the device's real top edge (screen-orientation angle 0: top, 90: left, 180: bottom, 270: right)
 function phoneIcon(c){
@@ -375,13 +375,13 @@ function fullRing(){
     phoneIcon(c)+'</svg>';
 }
 function arcArrow(diff){
-  var sw=Math.max(15,285-1.5*Math.abs(diff)), dir=diff>0?1:-1, r=21, c=28, rad=Math.PI/180;
+  var sw=Math.max(15,275-1.5*Math.abs(diff)), dir=diff>0?1:-1, r=21, c=28, rad=Math.PI/180;
   var a0=-90-dir*sw/2, a1=-90+dir*sw/2;   // SVG angles grow clockwise on screen (y down)
   var p=function(a,rr){return [c+(rr||r)*Math.cos(a*rad), c+(rr||r)*Math.sin(a*rad)];}, s0=p(a0), s1=p(a1);
   var t=[-Math.sin(a1*rad)*dir, Math.cos(a1*rad)*dir], tip=[s1[0]+t[0]*9,s1[1]+t[1]*9], b1=p(a1,r-7), b2=p(a1,r+7);
   var f=function(q){return q[0].toFixed(2)+' '+q[1].toFixed(2);};
   return '<svg id="scrarc" data-sweep="'+sw.toFixed(1)+'" data-dir="'+(dir>0?'cw':'ccw')+'" width="56" height="56" viewBox="0 0 56 56">'+
-    '<circle cx="'+c+'" cy="'+c+'" r="'+r+'" fill="none" stroke="currentColor" stroke-width="2" opacity=".15"/>'+
+
     phoneIcon(c)+
     '<path id="scrarcline" d="M'+f(s0)+' A'+r+' '+r+' 0 '+(sw>180?1:0)+' '+(dir>0?1:0)+' '+f(s1)+'" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>'+
     '<path id="scrarchead" d="M'+f(tip)+' L'+f(b1)+' L'+f(b2)+' Z" fill="currentColor"/></svg>';
@@ -410,7 +410,7 @@ function compReading(mag,beta,gamma,acc){
   // aligned: enter within ±2°, leave beyond ±3° (no flicker at the edge); the whole box turns green
   var ok=Math.abs(diff)<=(SCR.aligned?3:2); SCR.aligned=ok&&!cal; aid.classList.toggle('ok',SCR.aligned); $('scrn').classList.toggle('green',SCR.aligned); $('scrnopen').classList.toggle('green',SCR.aligned);
   if(SCR.aligned&&!SCR.wasAligned){ SCR.wasAligned=true; $('scrnx').hidden=false; }   // once aligned, the box can be closed
-  $('scrarrow').innerHTML=ok?fullRing():arcArrow(diff);
+  $('scrarrow').innerHTML=(Math.abs(diff)<=2&&!cal)?fullRing():arcArrow(diff);   // closed ring only when truly aligned
   $('scrturn').textContent=ok?'aligned':Math.round(Math.abs(diff))+'°';
   aid.setAttribute('aria-label',ok?'aligned':('turn '+(diff>0?'clockwise':'anticlockwise')+' '+Math.round(Math.abs(diff))+' degrees')); aid.dataset.turn=ok?'ok':(diff>0?'cw':'ccw');
 }

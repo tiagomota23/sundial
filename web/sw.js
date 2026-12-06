@@ -16,7 +16,7 @@ self.addEventListener('fetch', e => {
     e.respondWith(new Promise(resolve => {
       let done = false; const fallback = () => caches.match('index.html').then(r => { if (!done) { done = true; resolve(r || Response.error()); } });
       const t = setTimeout(fallback, 3000);
-      fetch(req).then(r => { if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put('index.html', copy)); }
+      fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then(r => {   // revalidate past the HTTP cache so a new release shows at once if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put('index.html', copy)); }
         if (!done) { done = true; clearTimeout(t); resolve(r); } }).catch(() => { clearTimeout(t); fallback(); });
     }));
     return;

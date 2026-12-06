@@ -273,7 +273,7 @@ async function compassAid(browser, url) {
   await reopen(page);
   await fire(page, 'deviceorientationabsolute', { alpha: (360 - (250 - decl)) % 360, beta: 0, gamma: 0, absolute: true });   // 20° off
   const small = await state(page);
-  check('compass: arc grows towards alignment (90° off → 150° arc, 20° off → 255° arc)', Math.abs(big.sweep - 150) < 0.5 && Math.abs(small.sweep - 255) < 0.5 && big.text === '↻ 90°' && small.text === '↻ 20°', `${big.sweep} / ${small.sweep}`);
+  check('compass: arc grows towards alignment (90° off → 140° arc, 20° off → 245° arc)', Math.abs(big.sweep - 140) < 0.5 && Math.abs(small.sweep - 245) < 0.5 && big.text === '↻ 90°' && small.text === '↻ 20°', `${big.sweep} / ${small.sweep}`);
   // open gap from the arrowhead tip back to the arc's start stays ≥ 50° until aligned; sweep grows monotonically as |diff| falls
   const gaps = [];
   for (const dd of [30, 10, 5, 3]) {
@@ -282,18 +282,19 @@ async function compassAid(browser, url) {
     gaps.push(await page.evaluate(dd => {
       const line = document.getElementById('scrarcline').getAttribute('d').match(/[-\d.]+/g).map(Number), head = document.getElementById('scrarchead').getAttribute('d').match(/[-\d.]+/g).map(Number);
       const ang = (x, y) => Math.atan2(y - 28, x - 28) * 180 / Math.PI, start = ang(line[0], line[1]), tip = ang(head[0], head[1]);
-      return { dd, gap: ((start - tip) % 360 + 360) % 360, sweep: +document.getElementById('scrarc').dataset.sweep };   // clockwise travel: gap runs on from tip to start
+      return { dd, gap: ((start - tip) % 360 + 360) % 360, sweep: +document.getElementById('scrarc').dataset.sweep, track: document.querySelectorAll('#scrarc circle').length > 0 };   // clockwise travel: gap runs on from tip to start
     }, dd));
   }
-  check('compass: gap from arrow tip to arc start ≥ 50° at 10°, 5° and 3° off', gaps.filter(g => g.dd <= 10).every(g => g.gap >= 50), gaps.map(g => `${g.dd}°: ${g.gap.toFixed(0)}°`).join(', '));
+  check('compass: gap from arrow tip to arc start ≥ 60° at 30°, 10°, 5° and 3° off, nothing drawn in it', gaps.every(g => g.gap >= 60 && !g.track), gaps.map(g => `${g.dd}°: ${g.gap.toFixed(0)}°`).join(', '));
   check('compass: sweep grows monotonically as the deviation falls', gaps.every((g, i) => i === 0 || g.sweep > gaps[i - 1].sweep), gaps.map(g => g.sweep).join(' < '));
   await reopen(page);
   await fire(page, 'deviceorientationabsolute', { alpha: (360 - (269 - decl)) % 360, beta: 0, gamma: 0, absolute: true });
-  check('compass: within ±2° the arc closes into a full circle, aligned', (await state(page)).text === '◯ aligned');
+  check('compass: within ±2° the arc closes into a full circle, aligned', (await state(page)).text === '◯ aligned' && await page.evaluate(() => document.querySelectorAll('#scrarc circle').length === 1));
   const green = () => page.evaluate(() => { const b = document.getElementById('scrn'); return b.classList.contains('green') && getComputedStyle(b).backgroundColor === 'rgb(29, 122, 51)'; });
   check('compass: whole box green when aligned', await green());
   for (let i = 0; i < 25; i++) await fire(page, 'deviceorientationabsolute', { alpha: (360 - (267.5 - decl)) % 360, beta: 0, gamma: 0, absolute: true });
-  check('compass: stays green at 2.5° after being aligned (hysteresis)', await green() && Math.abs(Math.abs((await state(page)).diff) - 2.5) < 0.1);
+  const st25 = await state(page);
+  check('compass: at 2.5° after aligning the box stays green but the arc is open again (ring only ≤ 2°)', await green() && Math.abs(Math.abs(st25.diff) - 2.5) < 0.1 && st25.text.startsWith('↻') && st25.sweep < 360, st25.text);
   for (let i = 0; i < 25; i++) await fire(page, 'deviceorientationabsolute', { alpha: (360 - (260 - decl)) % 360, beta: 0, gamma: 0, absolute: true });
   check('compass: back to the white box at 10° off', !(await green()) && (await state(page)).text === '↻ 10°');
   await reopen(page);
@@ -378,7 +379,7 @@ async function followCompass(browser, url) {
   check('follow: dial turns by the deviation (+40° clockwise on screen)', Math.abs(g.rot - 40) < 0.5 && Math.abs(g.north - 130) < 0.5, `rotation ${g.rot}, N at ${g.north.toFixed(1)}° on screen`);
   check('follow: stick point stays at the left-edge midpoint', Math.abs(g.c[0]) < 0.5 && Math.abs(g.c[1] - g.H / 2) < 0.5);
   check('follow: labels stay upright', g.tilted === 0);
-  check('follow: arc arrow still guides (40° off → 225° arc, not green)', Math.abs(g.sweep - 225) < 0.5 && g.turn === 'cw' && !g.green);
+  check('follow: arc arrow still guides (40° off → 215° arc, not green)', Math.abs(g.sweep - 215) < 0.5 && g.turn === 'cw' && !g.green);
   check('box: no ✕ before the phone has been aligned', !(await page.isVisible('#scrnx')));
   check('follow: Dial option box shows Follow | Hold, Follow selected', await page.evaluate(() => document.getElementById('scrmfollow').classList.contains('on') && !document.getElementById('scrmhold').classList.contains('on')) && /exactly the north half/.test(await page.textContent('#scrfnote')));
   await page.click('#scrmhold');
@@ -537,9 +538,40 @@ async function screenLight(browser, url) {
   await page.evaluate(a => { const e = new Event('deviceorientationabsolute'); for (const [k, v] of Object.entries({ alpha: a, beta: 0, gamma: 0, absolute: true })) Object.defineProperty(e, k, { value: v }); window.dispatchEvent(e); }, (720 - (270 - decl)) % 360);
   c = await contrast();
   check('light: at 10% the aligned green state is still shown', await page.evaluate(() => document.getElementById('scrn').classList.contains('green')) && /rgb\(23, 106, 44\)/.test(c.bg) && c.ratio >= 4.5, `${c.bg}, ${c.ratio.toFixed(1)}:1`);
-  check('light: hint to lower the phone brightness', /lower the phone's brightness/.test(await page.textContent('#scrn')));
+  check('light: hint to lower the phone brightness', /lower the phone's brightness/.test(await page.textContent('#scrbar')));
   check('light: no page errors, no clock time', errors.length === 0 && !/\b\d{1,2}:\d{2}\b/.test(await page.innerText('#scr')), errors.join(' | '));
   await ctx.close();
+}
+
+// screen-dial controls bar (Light, Show, computed shadow): always visible, never overlapping the box, Exit or stick
+async function controlsBar(browser, url) {
+  const sizes = [[375, 667, 'iPhone SE'], [390, 844, 'iPhone 13'], [430, 932, 'iPhone Pro Max'], [412, 915, 'Pixel 7'], [1440, 900, 'desktop']];
+  const vps = []; for (const [w, h, n] of sizes) { vps.push([w, h, n + ' portrait']); if (w < h) vps.push([h, w, n + ' landscape']); else vps.push([900, 1440 > 1300 ? 1300 : 1440, n + ' portrait']); }
+  for (const [w, h, n] of vps) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
+    await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
+    await ctx.addInitScript(() => { delete window.DeviceOrientationEvent.requestPermission; });
+    const page = await ctx.newPage(); await page.goto(url); await page.waitForSelector('#d #dialbody path'); await page.click('#scrbtn');
+    const t = (await page.textContent('#scrn')).match(/([\d.]+)° ([EW])/), decl = (+t[1]) * (t[2] === 'E' ? -1 : 1);
+    await page.evaluate(([a]) => { const e = new Event('deviceorientationabsolute'); for (const [k, v] of Object.entries({ alpha: a, beta: 0, gamma: 0, absolute: true })) Object.defineProperty(e, k, { value: v }); window.dispatchEvent(e); }, [(720 - ((w > h ? 0 : 270) - decl)) % 360]);
+    await page.waitForTimeout(100);
+    const boxes = () => page.evaluate(() => {
+      const r = id => { const e = document.getElementById(id); if (!e || e.hidden || getComputedStyle(e).display === 'none') return null; const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+      const st = document.getElementById('scrstick').getBoundingClientRect(), sx = (st.left + st.right) / 2, sy = (st.top + st.bottom) / 2;
+      const targets = [...document.querySelectorAll('#scrbar button')].map(b => { const q = b.getBoundingClientRect(); return Math.min(q.width, q.height); });
+      return { bar: r('scrbar'), box: r('scrn'), exit: r('scrx'), chip: r('scrnopen'), stick: { l: sx - 24, t: sy - 24, r: sx + 24, b: sy + 24 }, W: innerWidth, H: innerHeight, minTarget: Math.min(...targets) };
+    });
+    const hit = (a, b) => a && b && a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+    let g = await boxes();
+    const inside = g.bar.l >= 0 && g.bar.t >= 0 && g.bar.r <= g.W + 0.5 && g.bar.b <= g.H + 0.5;
+    check(`bar ${n}: on screen, ≥ 44 px targets, clear of box, Exit and stick (box open)`, inside && g.minTarget >= 44 && !hit(g.bar, g.box) && !hit(g.bar, g.exit) && !hit(g.bar, g.stick) && !hit(g.box, g.exit), JSON.stringify({ bar: g.bar, box: g.box }));
+    if (await page.isVisible('#scrnx')) await page.click('#scrnx'); else await page.evaluate(() => { document.getElementById('scrn').hidden = true; document.getElementById('scrnopen').hidden = false; });
+    g = await boxes();
+    const usable = await page.isVisible('#scrlight button[data-l="40"]') && await page.isVisible('#scrmtoday') && await page.isVisible('#scrsh');
+    await page.click('#scrlight button[data-l="40"]'); await page.click('#scrmtoday'); await page.click('#scrmyear');
+    check(`bar ${n}: with the box closed, Light, Show and shadow stay visible and clickable, clear of the chip`, usable && !hit(g.bar, g.chip) && !hit(g.bar, g.exit) && !hit(g.bar, g.stick));
+    await ctx.close();
+  }
 }
 
 (async () => {
@@ -565,6 +597,7 @@ async function screenLight(browser, url) {
   await screenLocation(browser, url);
   await todayMode(browser, url);
   await screenLight(browser, url);
+  await controlsBar(browser, url);
   {
     const ctxD = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
     await ctxD.route('https://archive-api.open-meteo.com/**', r => r.abort());

@@ -1,12 +1,17 @@
 // Web app (dist-web/) test: served over http://localhost, fixed time 2026-12-05 15:34 Europe/Lisbon.
 // Phone + desktop layouts, real geolocation, PDF download, ERA5 temperatures (mocked Open-Meteo), offline.
-const { chromium, devices } = require('playwright');
+// BROWSER picks the engine: chromium (default) or webkit (Safari's engine).
+const playwright = require('playwright');
+const { devices } = playwright;
+const BROWSER = process.env.BROWSER || 'chromium';
 const A = require('astronomy-engine');
 const http = require('http'), fs = require('fs'), path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', 'dist-web');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+let serverDown = false;
 const server = http.createServer((req, res) => {
+  if (serverDown) return req.socket.destroy();
   let p = decodeURIComponent(req.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html';
   const f = path.join(ROOT, p);
   if (!f.startsWith(ROOT) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
@@ -32,6 +37,13 @@ async function run(browser, label, ctxOpts, url) {
   page.on('request', r => { const u = new URL(r.url()); if (u.hostname !== 'localhost') external.push(u.hostname); });
   let era5Calls = 0;
   await ctx.route('https://archive-api.open-meteo.com/**', r => { era5Calls++; r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: fakeEra5() }); });
+  // Playwright's WebKit lets requests from a page with an offline worker past ctx.route(), so there the stand-in
+  // for Open-Meteo goes into the page's own fetch
+  if (BROWSER === 'webkit') {
+    await ctx.exposeFunction('era5Stub', () => { era5Calls++; return fakeEra5(); });
+    await ctx.addInitScript(() => { const real = window.fetch.bind(window);
+      window.fetch = (u, o) => String(u.url || u).startsWith('https://archive-api.open-meteo.com/') ? window.era5Stub().then(body => new Response(body, { status: 200, headers: { 'content-type': 'application/json' } })) : real(u, o); });
+  }
   await page.clock.setFixedTime(new Date('2026-12-05T15:34:00Z'));
   await page.goto(url);
   await page.waitForSelector('#d #dialbody path');
@@ -60,13 +72,25 @@ async function run(browser, label, ctxOpts, url) {
   await page.click('#georetry');
   await page.waitForFunction(() => /Near Porto/.test(document.getElementById('title').textContent), null, { timeout: 8000 });
   check(`${label}: "Try again" after allowing finds Porto`, !(await page.isVisible('#locov')), await page.textContent('#title'));
-  await page.evaluate(() => delete navigator.permissions);
 
   // the same, retried by itself when the permission turns to "granted" while the pop-up is open
+  // (in a fresh page: this one may still answer with the position it already has)
   await ctx.clearPermissions();
+  await page.reload(); await page.waitForSelector('#d #dialbody path');
+  // Playwright's WebKit does not tell the page that a permission changed, so there the test sends that signal itself
+  if (BROWSER === 'webkit') await page.evaluate(async () => {
+    const real = await navigator.permissions.query({ name: 'geolocation' }).catch(e => ({ state: String(e) }));
+    window.permSeen = [real.state]; real.onchange = () => window.permSeen.push('change → ' + real.state);
+    window.permFake = { state: 'denied', onchange: null };
+    Object.defineProperty(navigator, 'permissions', { value: { query: () => Promise.resolve(window.permFake) }, configurable: true });
+  });
   await page.click('#geo');
   await page.waitForSelector('#georetry', { timeout: 8000 });
   await ctx.grantPermissions(['geolocation']);
+  if (BROWSER === 'webkit') {
+    await page.waitForTimeout(500);
+    console.log(`      WebKit's own permission signals: ${await page.evaluate(() => { const seen = window.permSeen.join(', '); window.permFake.state = 'granted'; window.permFake.onchange(); return seen; })}`);
+  }
   const auto = await page.waitForFunction(() => !document.getElementById('locov').classList.contains('open'), null, { timeout: 8000 }).then(() => true, () => false);
   check(`${label}: allowing location retries by itself`, auto && /Near Porto/.test(await page.textContent('#title')));
 
@@ -92,11 +116,12 @@ async function run(browser, label, ctxOpts, url) {
   const file = await dl.path(); const head = fs.readFileSync(file).subarray(0, 5).toString(); const size = fs.statSync(file).size;
   check(`${label}: PDF downloads`, head === '%PDF-' && size > 50000 && /^sundial-tokyo\.pdf$/.test(dl.suggestedFilename()), `${dl.suggestedFilename()}, ${Math.round(size / 1024)} KiB`);
 
-  // offline
-  await ctx.setOffline(true);
+  // offline: the server drops every connection, so only the offline worker can answer
+  // (ctx.setOffline crashes the reload in Playwright's WebKit)
+  serverDown = true;
   await page.reload(); await page.waitForSelector('#d #dialbody path');
   check(`${label}: works offline`, (await page.textContent('#title')).includes('Tokyo'));
-  await ctx.setOffline(false);
+  serverDown = false;
 
   check(`${label}: no page errors`, errors.length === 0, errors.join(' | '));
   check(`${label}: only network host contacted is Open-Meteo`, external.every(h => h === 'archive-api.open-meteo.com'), [...new Set(external)].join(' '));
@@ -223,7 +248,10 @@ async function screenDial(browser, url, label, ctxOpts, place) {
   check(`${label}: screen dial shows no clock time`, !/\b\d{1,2}:\d{2}\b/.test(await page.innerText('#scr')));
   await page.click('#scrx');
   check(`${label}: exit button closes the screen dial`, await page.isHidden('#scr'));
-  await page.click('#scrbtn'); await page.keyboard.press('Escape');
+  await page.click('#scrbtn');
+  // a real browser uses the first Esc to leave full screen; do that here, so the key under test reaches the page
+  if (await page.evaluate(async () => { await new Promise(r => setTimeout(r, 300)); if (!document.fullscreenElement) return false; await document.exitFullscreen(); return true; })) console.log(`      ${label}: was in full screen`);
+  await page.keyboard.press('Escape');
   check(`${label}: Esc closes the screen dial`, await page.isHidden('#scr'));
   check(`${label}: screen dial, no page errors`, errors.length === 0, errors.join(' | '));
   await ctx.close();
@@ -319,7 +347,7 @@ async function compassAid(browser, url) {
   for (const ang of [90, 270]) {
     const ctxL = await browser.newContext({ viewport: { width: 844, height: 390 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
     await ctxL.route('https://archive-api.open-meteo.com/**', r => r.abort());
-    await ctxL.addInitScript(ang => { delete window.DeviceOrientationEvent.requestPermission; try { Object.defineProperty(screen.orientation, 'angle', { get: () => ang, configurable: true }); } catch (e) {} }, ang);
+    await ctxL.addInitScript(ang => { delete window.DeviceOrientationEvent.requestPermission; Object.defineProperty(screen, 'orientation', { value: { angle: ang }, configurable: true }); }, ang);
     const pg = await ctxL.newPage(); await pg.goto(url); await pg.waitForSelector('#d #dialbody path');
     await pg.click('#scrbtn');
     const dev = (360 - ang) % 360;   // device-top heading that puts the screen's top on true north
@@ -415,7 +443,7 @@ async function arrowDirection(browser, url) {
   const run = async (vp, ang, cases) => {
     const ctx = await browser.newContext({ viewport: vp, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
     await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
-    await ctx.addInitScript(ang => { delete window.DeviceOrientationEvent.requestPermission; try { Object.defineProperty(screen.orientation, 'angle', { get: () => ang, configurable: true }); } catch (e) {} }, ang);
+    await ctx.addInitScript(ang => { delete window.DeviceOrientationEvent.requestPermission; Object.defineProperty(screen, 'orientation', { value: { angle: ang }, configurable: true }); }, ang);
     const page = await ctx.newPage(); await page.goto(url); await page.waitForSelector('#d #dialbody path');
     for (const [top, want] of cases) {
       await page.click('#scrbtn');
@@ -605,7 +633,7 @@ async function controlsBar(browser, url) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
     await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
     await ctx.addInitScript(() => { delete window.DeviceOrientationEvent.requestPermission; });
-    const page = await ctx.newPage(); await page.goto(url); await page.waitForSelector('#d #dialbody path'); await page.click('#scrbtn');
+    const page = await ctx.newPage(); await page.clock.setFixedTime(new Date('2026-12-05T13:00:00Z')); /* sun up: every button shows */ await page.goto(url); await page.waitForSelector('#d #dialbody path'); await page.click('#scrbtn');
     const t = (await page.textContent('#scrn')).match(/([\d.]+)° ([EW])/), decl = (+t[1]) * (t[2] === 'E' ? -1 : 1);
     await page.evaluate(([a]) => { const e = new Event('deviceorientationabsolute'); for (const [k, v] of Object.entries({ alpha: a, beta: 0, gamma: 0, absolute: true })) Object.defineProperty(e, k, { value: v }); window.dispatchEvent(e); }, [(720 - ((w > h ? 0 : 270) - decl)) % 360]);
     await page.waitForTimeout(100);
@@ -679,32 +707,45 @@ async function sunAlign(browser, url) {
   await ctx.close();
 }
 
+// a step that throws (a timeout, say) counts as one failure and the remaining sections still run
+let openBrowser;
+async function section(name, fn) {
+  try { await fn(); } catch (e) {
+    check(`${name}: ran to the end`, false, e.stack || String(e));
+    serverDown = false;
+    for (const ctx of openBrowser.contexts()) {
+      for (const page of ctx.pages()) console.log('      page then: ' + await page.evaluate(() => ['title', 'geomsg', 'scrloc'].map(id => `${id} "${document.getElementById(id).textContent.slice(0, 90)}"`).join(', ')).catch(String));
+      await ctx.close();
+    }
+  }
+}
+
 (async () => {
   await new Promise(r => server.listen(0, r));
   const url = `http://localhost:${server.address().port}/`;
-  const browser = await chromium.launch();
+  const browser = openBrowser = await playwright[BROWSER].launch();
   const { defaultBrowserType: _a, ...iphone } = devices['iPhone 13'];
   const { defaultBrowserType: _b, ...pixel } = devices['Pixel 7'];
-  await run(browser, 'iPhone size', iphone, url);
-  await run(browser, 'Android size', pixel, url);
-  await run(browser, 'desktop', { viewport: { width: 1440, height: 900 } }, url);
-  await liveExtras(browser, url);
-  await screenDial(browser, url, 'iPhone size', iphone);
-  await screenDial(browser, url, 'Android size', pixel);
-  await screenDial(browser, url, 'desktop', { viewport: { width: 1440, height: 900 } });
-  await screenDial(browser, url, 'Sydney, iPhone size', iphone, { name: 'Sydney', cc: 'AU', lat: -33.8688, lng: 151.2093, tz: 'Australia/Sydney' });
+  await section('run', () => run(browser, 'iPhone size', iphone, url));
+  await section('run', () => run(browser, 'Android size', pixel, url));
+  await section('run', () => run(browser, 'desktop', { viewport: { width: 1440, height: 900 } }, url));
+  await section('liveExtras', () => liveExtras(browser, url));
+  await section('screenDial', () => screenDial(browser, url, 'iPhone size', iphone));
+  await section('screenDial', () => screenDial(browser, url, 'Android size', pixel));
+  await section('screenDial', () => screenDial(browser, url, 'desktop', { viewport: { width: 1440, height: 900 } }));
+  await section('screenDial', () => screenDial(browser, url, 'Sydney, iPhone size', iphone, { name: 'Sydney', cc: 'AU', lat: -33.8688, lng: 151.2093, tz: 'Australia/Sydney' }));
   const { defaultBrowserType: _c, ...iphoneL } = devices['iPhone 13 landscape'];
-  await screenDial(browser, url, 'iPhone landscape', iphoneL);
-  await screenDial(browser, url, 'Sydney, iPhone landscape', iphoneL, { name: 'Sydney', cc: 'AU', lat: -33.8688, lng: 151.2093, tz: 'Australia/Sydney' });
-  await compassAid(browser, url);
-  await followCompass(browser, url);
-  await arrowDirection(browser, url);
-  await screenLocation(browser, url);
-  await todayMode(browser, url);
-  await yearChange(browser, url);
-  await screenLight(browser, url);
-  await controlsBar(browser, url);
-  await sunAlign(browser, url);
+  await section('screenDial', () => screenDial(browser, url, 'iPhone landscape', iphoneL));
+  await section('screenDial', () => screenDial(browser, url, 'Sydney, iPhone landscape', iphoneL, { name: 'Sydney', cc: 'AU', lat: -33.8688, lng: 151.2093, tz: 'Australia/Sydney' }));
+  await section('compassAid', () => compassAid(browser, url));
+  await section('followCompass', () => followCompass(browser, url));
+  await section('arrowDirection', () => arrowDirection(browser, url));
+  await section('screenLocation', () => screenLocation(browser, url));
+  await section('todayMode', () => todayMode(browser, url));
+  await section('yearChange', () => yearChange(browser, url));
+  await section('screenLight', () => screenLight(browser, url));
+  await section('controlsBar', () => controlsBar(browser, url));
+  await section('sunAlign', () => sunAlign(browser, url));
   {
     const ctxD = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
     await ctxD.route('https://archive-api.open-meteo.com/**', r => r.abort());
@@ -716,6 +757,6 @@ async function sunAlign(browser, url) {
   }
   await browser.close(); server.close();
   const failed = results.filter(x => !x).length;
-  console.log(failed ? `web: ${failed} FAILED` : `web: all ${results.length} checks PASS`);
+  console.log(failed ? `web (${BROWSER}): ${failed} FAILED` : `web (${BROWSER}): all ${results.length} checks PASS`);
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); server.close(); process.exit(1); });

@@ -30,7 +30,7 @@ scripts/libs-entry.js    tz-lookup + geomagnetism → build/libs.js (esbuild)
 scripts/build-cities.js  all-the-cities + tz-lookup → build/cities.js (≥ 5,000 people, by population)
 scripts/assemble.py      inlines everything → dist/index.html; with --web → dist-web/ (the web app)
 web/                     web-app extras: manifest, icons, offline service worker, head/tail snippets
-.github/workflows/       builds dist-web/ and deploys it to GitHub Pages on every push to main
+.github/workflows/       on every push to main: builds, tests in Chromium and WebKit, then deploys dist-web/ to GitHub Pages
 scripts/build-print.js   A4 print sheets (SVG + PDF via rsvg-convert) → print/
 test/numeric.test.js     sun positions vs astronomy-engine
 test/smoke.test.js       Playwright smoke test of dist/index.html (in a stand-in Claude runtime)
@@ -61,7 +61,7 @@ This writes the web app to `dist-web/` (about 2.3 MB: the page, manifest, icons,
 npm test
 ```
 
-This runs both builds and all three tests. The Playwright tests need Chromium. The web test serves `dist-web/` locally and checks, at iPhone, Android and desktop sizes: no sideways scrolling, location, temperatures (with a stand-in Open-Meteo answer), PDF download, offline reload and no page errors. The numeric test compares `SunDial.sunPos` with astronomy-engine at 7 places × 6 dates every 30 min, sun ≥ 5°. It passes when the angular error of the sun's position is ≤ 0.3° (currently 0.22° at worst).
+This runs both builds and all three tests. The Playwright tests need Chromium (`npx playwright install chromium`). `npm run test:webkit` repeats them in WebKit, Safari's engine (`npx playwright install webkit`). GitHub runs them in both before each deployment, and a failure stops it. The web test serves `dist-web/` locally and checks, at iPhone, Android and desktop sizes: no sideways scrolling, location, temperatures (with a stand-in Open-Meteo answer), PDF download, offline reload and no page errors. The numeric test compares `SunDial.sunPos` with astronomy-engine at 7 places × 6 dates every 30 min, sun ≥ 5°. It passes when the angular error of the sun's position is ≤ 0.3° (currently 0.22° at worst).
 
 ## Print
 
@@ -81,7 +81,7 @@ When printing:
 
 — Geolocation is usually blocked inside the Claude app; pasting coordinates (e.g. `39.545, -8.32`) is the real path there. In the web app the browser asks for permission and it works.
 — Temperatures outside Lisboa and Castelo de Bode: in the web app, ERA5 reanalysis averages for the surrounding grid cell (about 10–30 km), which can differ from a local station by a degree or two in mountains or on coasts; inside Claude, Claude estimates, not data.
-— The web-app tests run in Chromium only. Safari (iPhone, Mac) and Firefox have not been tested automatically.
+— The browser tests run in Chromium and in Playwright's WebKit build, which is Safari's engine but not Safari itself. Safari on a real iPhone or Mac, and Firefox, are not tested automatically.
 — iPhone/iPad have no install button: install with Safari → Share → Add to Home Screen.
 — The reading in the middle of a band uses the 15th's position. The lines themselves are exact for every day.
 — Around the clock changes, the numbers are 1 h off for the days of that month that fall on the other side of the change.

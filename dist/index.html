@@ -511,7 +511,7 @@ var PDFX=(function(){
 })();
 </script>
 <script>(function(){
-var YEAR=new Date().getFullYear();
+var YEAR=new Date().getFullYear();   // the year drawn; kept current by refreshYear
 var LIS_T=[11.1,12.1,14.3,15.8,18.4,21.3,23.1,23.8,22.1,18.7,14.4,11.8], BODE_T=[9,10,12,14,17,19,22,22,21,17,12,10];
 var PRESETS=[
   {name:'Lisboa',cc:'PT',lat:38.7223,lng:-9.1393,tz:'Europe/Lisbon',temps:LIS_T,tsrc:'IPMA normals 1991–2020'},
@@ -551,7 +551,7 @@ var dlP=IN_CLAUDE?window.claude.use('downloads').catch(function(){return null;})
 dlP.then(function(dl){ if(dl) $('pdf').style.display=''; });
 $('pdf').onclick=function(){
   var p=cur, btn=this, msg=$('pdfmsg'); if(!p) return;
-  btn.disabled=true; msg.textContent='Building the PDF…';
+  btn.disabled=true; msg.textContent='Building the PDF…'; refreshYear(p.tz);
   var body=dialFor(p).body;
   p.ccName=p.cc?regionName(p.cc):''; p.order=SunDial.orderText(YEAR,ORD);
   Promise.all([dlP,PDFX.make(p,body)]).then(function(r){
@@ -580,6 +580,9 @@ try{
   }
 }catch(e){}
 function monthIn(tz){try{return +new Intl.DateTimeFormat('en-GB',{timeZone:tz||undefined,month:'numeric'}).format(new Date())-1;}catch(e){return new Date().getMonth();}}
+function yearIn(tz){try{return +new Intl.DateTimeFormat('en-GB',{timeZone:tz||undefined,year:'numeric'}).format(new Date());}catch(e){return new Date().getFullYear();}}
+// The year at the place, checked on every draw: a page left open over New Year moves to the new year's dial.
+function refreshYear(tz){var y=yearIn(tz); if(y!==YEAR){YEAR=y; orderUI();}}
 function defOrd(tz){return {inner:(monthIn(tz)+1)%12,dir:1};}
 var ORD=ORD_EXPL||defOrd();
 function refreshOrd(tz){ORD=ORD_EXPL||defOrd(tz);}
@@ -605,14 +608,14 @@ $('cfgx').onclick=cfgClose; $('cfgok').onclick=cfgClose;
 $('cfgov').addEventListener('click',function(e){if(e.target===this) cfgClose();});
 document.addEventListener('keydown',function(e){if(e.key==='Escape') cfgClose();});
 function dialFor(p){var k=placeKey(p); if(!cache[k]) cache[k]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick,inner:ORD.inner,dir:ORD.dir}); return cache[k];}
-function placeKey(p){return p.name+'|'+p.lat.toFixed(3)+'|'+p.lng.toFixed(3)+'|'+ORD.inner+'|'+ORD.dir;}
+function placeKey(p){return p.name+'|'+p.lat.toFixed(3)+'|'+p.lng.toFixed(3)+'|'+ORD.inner+'|'+ORD.dir+'|'+YEAR;}
 function setPlace(p,save){
   if(!p.tz){try{p.tz=tzlookup(p.lat,p.lng);}catch(e){p.tz='UTC';}}
   var pre=PRESETS.filter(function(x){return Math.abs(x.lat-p.lat)<0.02&&Math.abs(x.lng-p.lng)<0.02;})[0];
   if(pre){p.temps=pre.temps;p.tsrc=pre.tsrc;}
   p.decl=declAt(p.lat,p.lng,new Date());
   p.stick=SunDial.stickFor(p.lat);
-  cur=p; $('results').innerHTML=''; $('q').value=''; refreshOrd(p.tz); orderUI(); if(typeof SCR!=='undefined'&&SCR){SCR.sunOff=null; var so=$('scrsunok'); if(so) so.hidden=true;}
+  cur=p; $('results').innerHTML=''; $('q').value=''; refreshOrd(p.tz); refreshYear(p.tz); orderUI(); if(typeof SCR!=='undefined'&&SCR){SCR.sunOff=null; var so=$('scrsunok'); if(so) so.hidden=true;}
   if(save){try{localStorage.setItem('sundial-place',JSON.stringify({name:p.name,cc:p.cc,lat:p.lat,lng:p.lng,tz:p.tz}));}catch(e){}}
   document.querySelectorAll('.preset').forEach(function(b){b.classList.toggle('on',PRESETS[+b.dataset.i]&&placeKey(PRESETS[+b.dataset.i])===placeKey(p));});
   info(); draw();
@@ -673,6 +676,7 @@ function info(){
 }
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function draw(){
+  refreshYear(cur.tz);
   var p=cur, b=dialFor(p), now=new Date(), s=SunDial.sunPos(now,p.lat,p.lng);
   var fT=new Intl.DateTimeFormat('en-GB',{timeZone:p.tz,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   var m=+new Intl.DateTimeFormat('en-GB',{timeZone:p.tz,month:'numeric'}).format(now)-1;
@@ -752,6 +756,7 @@ function todayBody(p){
 }
 function scrDraw(){
   if(!SCR.open||!cur) return;
+  refreshYear(cur.tz);
   var p=cur, L=scrLayout(p), W=L.W, H=L.H, k=L.R/100;
   var key=placeKey(p)+'|scr'+L.rot; if(!cache[key]) cache[key]=SunDial.svg({lat:p.lat,lng:p.lng,year:YEAR,tz:p.tz,place:p.name,temps:p.temps,decl:p.decl,stick:p.stick,inner:ORD.inner,dir:ORD.dir,side:L.side,rot:L.rot,screen:true});
   $('scr').classList.toggle('land',L.land);

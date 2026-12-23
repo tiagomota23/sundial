@@ -515,6 +515,60 @@ async function todayMode(browser, url) {
   await ctx.close();
 }
 
+// a page left open over New Year: both dials move to the new year (in the place's own time zone) without a reload
+async function yearChange(browser, url) {
+  const errors = [];
+  const LISBOA = { name: 'Lisboa', cc: 'PT', lat: 38.7223, lng: -9.1393, tz: 'Europe/Lisbon' };
+  const open = async (iso, place, order) => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
+    await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
+    await ctx.addInitScript(([p, o]) => { localStorage.setItem('sundial-place', JSON.stringify(p)); if (o) localStorage.setItem('sundial-order-v2', JSON.stringify(o)); }, [place, order]);
+    const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message));
+    await page.clock.install({ time: new Date(iso) }); await page.goto(url); await page.waitForSelector('#d #dialbody path');
+    return { ctx, page };
+  };
+  // which year's dial is drawn: the hour curves on the page against SunDial.svg for each year, in the order shown
+  const drawnYear = (page, place, sel, screen) => page.evaluate(([p, sel, screen]) => {
+    const curves = root => [...root.querySelectorAll('path')].map(e => e.getAttribute('d')).join('|');
+    const land = innerWidth > innerHeight, extra = screen ? { side: land ? 335 : 288, rot: land ? 0 : 90, screen: true } : {};
+    const got = curves(document.querySelector(sel)), order = { inner: +document.getElementById('inner').value, dir: document.getElementById('dir').value === 'dec' ? -1 : 1 };
+    return [2026, 2027, 2028].filter(year => { const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.innerHTML = SunDial.svg({ ...p, year, place: p.name, stick: SunDial.stickFor(p.lat), ...order, ...extra }).body; return curves(g) === got; }).join();
+  }, [place, sel, screen]);
+
+  let { ctx, page } = await open('2026-12-31T23:58:00Z', LISBOA);
+  check('new year: 2026 dial before midnight', await drawnYear(page, LISBOA, '#dialbody') === '2026', await drawnYear(page, LISBOA, '#dialbody'));
+  await page.clock.runFor(180e3);
+  check('new year: open page draws the 2027 dial after midnight', await drawnYear(page, LISBOA, '#dialbody') === '2027', await drawnYear(page, LISBOA, '#dialbody'));
+  check('new year: January band highlighted', await page.getAttribute('#monthband', 'data-m') === '0');
+  await ctx.close();
+
+  ({ ctx, page } = await open('2026-12-31T23:58:00Z', LISBOA));
+  await page.click('#scrbtn'); await page.waitForSelector('#scrdial path');
+  check('new year: 2026 screen dial before midnight', await drawnYear(page, LISBOA, '#scrdial', true) === '2026', await drawnYear(page, LISBOA, '#scrdial', true));
+  await page.clock.runFor(180e3);
+  check('new year: open screen dial draws 2027 after midnight', await drawnYear(page, LISBOA, '#scrdial', true) === '2027', await drawnYear(page, LISBOA, '#scrdial', true));
+  await ctx.close();
+
+  // Auckland is 13 h ahead: its new year starts at 11:00 UTC, while the device is still in 2026
+  const AKL = { name: 'Auckland', cc: 'NZ', lat: -36.8485, lng: 174.7633, tz: 'Pacific/Auckland' };
+  ({ ctx, page } = await open('2026-12-31T10:58:00Z', AKL));
+  const before = await drawnYear(page, AKL, '#dialbody');
+  await page.clock.runFor(180e3);
+  const after = await drawnYear(page, AKL, '#dialbody');
+  check('new year: the year follows the place, not the device', before === '2026' && after === '2027', `${before} → ${after}`);
+  await ctx.close();
+
+  // into a leap year with February at the rim: the month-order text follows too
+  ({ ctx, page } = await open('2027-12-31T23:58:00Z', LISBOA, { inner: 2, dir: 1 }));
+  const t0 = await page.textContent('#ordtxt');
+  await page.clock.runFor(180e3);
+  const t1 = await page.textContent('#ordtxt');
+  check('new year: leap year reaches the month-order text', /28 Feb at the rim/.test(t0) && /29 Feb at the rim/.test(t1) && await drawnYear(page, LISBOA, '#dialbody') === '2028', `${t0} / ${t1}`);
+  await ctx.close();
+  check('new year: no page errors', errors.length === 0, errors.join(' | '));
+}
+
 // screen light: a black layer dims the drawn dial; the box stays readable and the green state visible
 async function screenLight(browser, url) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
@@ -650,6 +704,7 @@ async function sunAlign(browser, url) {
   await arrowDirection(browser, url);
   await screenLocation(browser, url);
   await todayMode(browser, url);
+  await yearChange(browser, url);
   await screenLight(browser, url);
   await controlsBar(browser, url);
   await sunAlign(browser, url);

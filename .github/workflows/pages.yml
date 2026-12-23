@@ -29,8 +29,10 @@ jobs:
       - run: npm run test:numeric
       - run: npm run test:order
       - name: Browser tests, Chromium
+        id: chromium
         run: npm run test:smoke && npm run test:web
       - name: Browser tests, WebKit (Safari's engine)
+        if: success() || steps.chromium.outcome == 'failure' # report both engines in one run
         run: npm run test:webkit
       - uses: actions/upload-pages-artifact@v3
         if: github.ref == 'refs/heads/main'

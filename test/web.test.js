@@ -25,6 +25,13 @@ function fakeEra5() {
   return JSON.stringify({ latitude: 35.7, longitude: 139.7, elevation: 40, daily_units: { temperature_2m_mean: '°C' }, daily: { time, temperature_2m_mean: temp } });
 }
 
+// take the location permission away and wait until the page's own requests are refused: right after
+// clearPermissions() the browser can still answer one with the position
+async function denyLocation(ctx, page) {
+  await ctx.clearPermissions();
+  await page.waitForFunction(() => new Promise(done => navigator.geolocation.getCurrentPosition(() => done(false), e => done(e.code === 1), { maximumAge: 0 })), null, { timeout: 8000, polling: 100 });
+}
+
 async function run(browser, label, ctxOpts, url) {
   const ctx = await browser.newContext({ ...ctxOpts, timezoneId: 'Europe/Lisbon', locale: 'en-GB', acceptDownloads: true,
     permissions: ['geolocation'], geolocation: { latitude: 41.15, longitude: -8.61 } });
@@ -54,7 +61,7 @@ async function run(browser, label, ctxOpts, url) {
   check(`${label}: offline worker controls the page`, await page.evaluate(() => !!navigator.serviceWorker.controller));
 
   // geolocation denied first → "Try again" → allowed → Porto (permission watcher hidden so the button does the work)
-  await ctx.clearPermissions();
+  await denyLocation(ctx, page);
   await page.evaluate(() => Object.defineProperty(navigator, 'permissions', { value: undefined, configurable: true }));
   await page.click('#geo');
   await page.waitForSelector('#georetry', { timeout: 8000 });
@@ -66,7 +73,7 @@ async function run(browser, label, ctxOpts, url) {
   await page.evaluate(() => delete navigator.permissions);
 
   // the same, retried by itself when the permission turns to "granted" while the pop-up is open
-  await ctx.clearPermissions();
+  await denyLocation(ctx, page);
   await page.click('#geo');
   await page.waitForSelector('#georetry', { timeout: 8000 });
   await ctx.grantPermissions(['geolocation']);
@@ -682,32 +689,37 @@ async function sunAlign(browser, url) {
   await ctx.close();
 }
 
+// a step that throws (a timeout, say) counts as one failure and the remaining sections still run
+async function section(name, fn) {
+  try { await fn(); } catch (e) { check(`${name}: ran to the end`, false, e.stack || String(e)); }
+}
+
 (async () => {
   await new Promise(r => server.listen(0, r));
   const url = `http://localhost:${server.address().port}/`;
   const browser = await playwright[BROWSER].launch();
   const { defaultBrowserType: _a, ...iphone } = devices['iPhone 13'];
   const { defaultBrowserType: _b, ...pixel } = devices['Pixel 7'];
-  await run(browser, 'iPhone size', iphone, url);
-  await run(browser, 'Android size', pixel, url);
-  await run(browser, 'desktop', { viewport: { width: 1440, height: 900 } }, url);
-  await liveExtras(browser, url);
-  await screenDial(browser, url, 'iPhone size', iphone);
-  await screenDial(browser, url, 'Android size', pixel);
-  await screenDial(browser, url, 'desktop', { viewport: { width: 1440, height: 900 } });
-  await screenDial(browser, url, 'Sydney, iPhone size', iphone, { name: 'Sydney', cc: 'AU', lat: -33.8688, lng: 151.2093, tz: 'Australia/Sydney' });
+  await section('run', () => run(browser, 'iPhone size', iphone, url));
+  await section('run', () => run(browser, 'Android size', pixel, url));
+  await section('run', () => run(browser, 'desktop', { viewport: { width: 1440, height: 900 } }, url));
+  await section('liveExtras', () => liveExtras(browser, url));
+  await section('screenDial', () => screenDial(browser, url, 'iPhone size', iphone));
+  await section('screenDial', () => screenDial(browser, url, 'Android size', pixel));
+  await section('screenDial', () => screenDial(browser, url, 'desktop', { viewport: { width: 1440, height: 900 } }));
+  await section('screenDial', () => screenDial(browser, url, 'Sydney, iPhone size', iphone, { name: 'Sydney', cc: 'AU', lat: -33.8688, lng: 151.2093, tz: 'Australia/Sydney' }));
   const { defaultBrowserType: _c, ...iphoneL } = devices['iPhone 13 landscape'];
-  await screenDial(browser, url, 'iPhone landscape', iphoneL);
-  await screenDial(browser, url, 'Sydney, iPhone landscape', iphoneL, { name: 'Sydney', cc: 'AU', lat: -33.8688, lng: 151.2093, tz: 'Australia/Sydney' });
-  await compassAid(browser, url);
-  await followCompass(browser, url);
-  await arrowDirection(browser, url);
-  await screenLocation(browser, url);
-  await todayMode(browser, url);
-  await yearChange(browser, url);
-  await screenLight(browser, url);
-  await controlsBar(browser, url);
-  await sunAlign(browser, url);
+  await section('screenDial', () => screenDial(browser, url, 'iPhone landscape', iphoneL));
+  await section('screenDial', () => screenDial(browser, url, 'Sydney, iPhone landscape', iphoneL, { name: 'Sydney', cc: 'AU', lat: -33.8688, lng: 151.2093, tz: 'Australia/Sydney' }));
+  await section('compassAid', () => compassAid(browser, url));
+  await section('followCompass', () => followCompass(browser, url));
+  await section('arrowDirection', () => arrowDirection(browser, url));
+  await section('screenLocation', () => screenLocation(browser, url));
+  await section('todayMode', () => todayMode(browser, url));
+  await section('yearChange', () => yearChange(browser, url));
+  await section('screenLight', () => screenLight(browser, url));
+  await section('controlsBar', () => controlsBar(browser, url));
+  await section('sunAlign', () => sunAlign(browser, url));
   {
     const ctxD = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
     await ctxD.route('https://archive-api.open-meteo.com/**', r => r.abort());

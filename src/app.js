@@ -269,13 +269,14 @@ function scrDraw(){
   SCR.labels=Array.prototype.map.call(svg.querySelectorAll('#scrdial text'),function(t){return [t,t.getAttribute('x'),t.getAttribute('y')];});
   SCR.baseRot=L.rot; scrApplyRot();
   $('scrfnote').textContent='Follow: the dial turns with the compass. Hold: it keeps its current rotation. Turn the phone until the box turns green: the screen then shows exactly the '+L.edge+' half.';
-  var d=p.decl; $('scr').style.setProperty('--barh',$('scrbar').offsetHeight+'px');
+  var d=p.decl;
   $('scrnt').innerHTML='<b>true '+L.half+' '+L.arrow+'</b> point the '+L.edgeName+' '+L.edge+(d!=null?'<br><small>compass: true '+L.half+' is '+Math.abs(d).toFixed(1)+'° '+((L.half==='N')===(d>=0)?'W':'E')+' of magnetic '+L.half+'</small>':'');
   var hidden=cache[key].rings.filter(function(r){return p.lat>=0?r.dec>p.lat:r.dec<p.lat;}).map(function(r){return r.name;});
   $('scrnote').textContent=hidden.length?'In '+hidden.join(', ')+' the noon shadow falls on the half not shown.':'';
   $('scrnote').hidden=!hidden.length;
   $('scrsh').textContent=SCR.shadow?'Hide computed shadow':'Show computed shadow';
   $('scrsunbtn').hidden=!(s.alt>=5)||SCR.sunMode;   // the sun must be clearly up
+  $('scr').style.setProperty('--barh',$('scrbar').offsetHeight+'px');   // measured last: the buttons above change the bar's height
   if(SCR.sunMode&&s.alt<5) sunCancel();
 }
 // ---- Follow compass: the drawn dial turns about the stick so its N stays on true north.
@@ -337,6 +338,14 @@ function scrOpen(){
   SCR.wasAligned=false; $('scrnx').hidden=true; $('scrn').hidden=false; $('scrnopen').hidden=true; $('scrnopen').classList.remove('green');
   scrWake(); scrDraw(); compStart(false); viewSeg(); scrLocate();
 }
+// Safari remembers a refusal for as long as the page is open, even after the user allows location. A new empty frame
+// starts without that memory, so after a refusal the next request goes through one.
+var geoFrame=null, geoRefused=false;
+function getPosition(ok,fail,opt){
+  var g=navigator.geolocation;
+  if(geoRefused){ try{ if(geoFrame) geoFrame.remove(); geoFrame=document.createElement('iframe'); geoFrame.hidden=true; geoFrame.title='location'; document.body.appendChild(geoFrame); g=geoFrame.contentWindow.navigator.geolocation||g; }catch(e){} }
+  g.getCurrentPosition(function(pos){geoRefused=false; ok(pos);},function(err){if(err&&err.code===1) geoRefused=true; fail(err);},opt);
+}
 // Screen dial uses the current location: drawn at once with the selected place, redrawn when a fix arrives
 function scrLocate(){
   var id=SCR.locId=(SCR.locId||0)+1, line=$('scrloc'), done=false;
@@ -346,7 +355,7 @@ function scrLocate(){
   line.textContent='Finding your location…'; line.hidden=false;
   var g=setTimeout(fail,8500);
   if(!navigator.geolocation){fail();return;}
-  try{ navigator.geolocation.getCurrentPosition(function(pos){
+  try{ getPosition(function(pos){
       if(done||id!==SCR.locId||!SCR.open) return; done=true; clearTimeout(g);
       var la=pos.coords.latitude, lo=pos.coords.longitude;
       if(!cur||Math.abs(cur.lat-la)>1e-4||Math.abs(cur.lng-lo)>1e-4){ placeFromCoords(la,lo); SCR.head=null; SCR.recent=[]; SCR.sunOff=null; $('scrsunok').hidden=true; scrDraw(); }
@@ -496,7 +505,7 @@ function askLocation(){
   };
   if(!navigator.geolocation){fallback('Location is not available in this browser.');return;}
   try{
-    navigator.geolocation.getCurrentPosition(function(pos){
+    getPosition(function(pos){
       if(settled||id!==geoReq) return; settled=true; clearTimeout(guard);
       var la=pos.coords.latitude, lo=pos.coords.longitude, n=nearest(la,lo);
       closeOv();

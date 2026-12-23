@@ -25,13 +25,6 @@ function fakeEra5() {
   return JSON.stringify({ latitude: 35.7, longitude: 139.7, elevation: 40, daily_units: { temperature_2m_mean: '°C' }, daily: { time, temperature_2m_mean: temp } });
 }
 
-// take the location permission away and wait until the page's own requests are refused: right after
-// clearPermissions() the browser can still answer one with the position
-async function denyLocation(ctx, page) {
-  await ctx.clearPermissions();
-  await page.waitForFunction(() => new Promise(done => navigator.geolocation.getCurrentPosition(() => done(false), e => done(e.code === 1), { maximumAge: 0 })), null, { timeout: 8000, polling: 100 });
-}
-
 async function run(browser, label, ctxOpts, url) {
   const ctx = await browser.newContext({ ...ctxOpts, timezoneId: 'Europe/Lisbon', locale: 'en-GB', acceptDownloads: true,
     permissions: ['geolocation'], geolocation: { latitude: 41.15, longitude: -8.61 } });
@@ -61,7 +54,7 @@ async function run(browser, label, ctxOpts, url) {
   check(`${label}: offline worker controls the page`, await page.evaluate(() => !!navigator.serviceWorker.controller));
 
   // geolocation denied first → "Try again" → allowed → Porto (permission watcher hidden so the button does the work)
-  await denyLocation(ctx, page);
+  await ctx.clearPermissions();
   await page.evaluate(() => Object.defineProperty(navigator, 'permissions', { value: undefined, configurable: true }));
   await page.click('#geo');
   await page.waitForSelector('#georetry', { timeout: 8000 });
@@ -70,10 +63,11 @@ async function run(browser, label, ctxOpts, url) {
   await page.click('#georetry');
   await page.waitForFunction(() => /Near Porto/.test(document.getElementById('title').textContent), null, { timeout: 8000 });
   check(`${label}: "Try again" after allowing finds Porto`, !(await page.isVisible('#locov')), await page.textContent('#title'));
-  await page.evaluate(() => delete navigator.permissions);
 
   // the same, retried by itself when the permission turns to "granted" while the pop-up is open
-  await denyLocation(ctx, page);
+  // (in a fresh page: this one may still answer with the position it already has)
+  await ctx.clearPermissions();
+  await page.reload(); await page.waitForSelector('#d #dialbody path');
   await page.click('#geo');
   await page.waitForSelector('#georetry', { timeout: 8000 });
   await ctx.grantPermissions(['geolocation']);
@@ -329,7 +323,7 @@ async function compassAid(browser, url) {
   for (const ang of [90, 270]) {
     const ctxL = await browser.newContext({ viewport: { width: 844, height: 390 }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
     await ctxL.route('https://archive-api.open-meteo.com/**', r => r.abort());
-    await ctxL.addInitScript(ang => { delete window.DeviceOrientationEvent.requestPermission; try { Object.defineProperty(screen.orientation, 'angle', { get: () => ang, configurable: true }); } catch (e) {} }, ang);
+    await ctxL.addInitScript(ang => { delete window.DeviceOrientationEvent.requestPermission; Object.defineProperty(screen, 'orientation', { value: { angle: ang }, configurable: true }); }, ang);
     const pg = await ctxL.newPage(); await pg.goto(url); await pg.waitForSelector('#d #dialbody path');
     await pg.click('#scrbtn');
     const dev = (360 - ang) % 360;   // device-top heading that puts the screen's top on true north
@@ -425,7 +419,7 @@ async function arrowDirection(browser, url) {
   const run = async (vp, ang, cases) => {
     const ctx = await browser.newContext({ viewport: vp, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
     await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
-    await ctx.addInitScript(ang => { delete window.DeviceOrientationEvent.requestPermission; try { Object.defineProperty(screen.orientation, 'angle', { get: () => ang, configurable: true }); } catch (e) {} }, ang);
+    await ctx.addInitScript(ang => { delete window.DeviceOrientationEvent.requestPermission; Object.defineProperty(screen, 'orientation', { value: { angle: ang }, configurable: true }); }, ang);
     const page = await ctx.newPage(); await page.goto(url); await page.waitForSelector('#d #dialbody path');
     for (const [top, want] of cases) {
       await page.click('#scrbtn');
@@ -615,7 +609,7 @@ async function controlsBar(browser, url) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, timezoneId: 'Europe/Lisbon', locale: 'en-GB' });
     await ctx.route('https://archive-api.open-meteo.com/**', r => r.abort());
     await ctx.addInitScript(() => { delete window.DeviceOrientationEvent.requestPermission; });
-    const page = await ctx.newPage(); await page.goto(url); await page.waitForSelector('#d #dialbody path'); await page.click('#scrbtn');
+    const page = await ctx.newPage(); await page.clock.setFixedTime(new Date('2026-12-05T13:00:00Z')); /* sun up: every button shows */ await page.goto(url); await page.waitForSelector('#d #dialbody path'); await page.click('#scrbtn');
     const t = (await page.textContent('#scrn')).match(/([\d.]+)° ([EW])/), decl = (+t[1]) * (t[2] === 'E' ? -1 : 1);
     await page.evaluate(([a]) => { const e = new Event('deviceorientationabsolute'); for (const [k, v] of Object.entries({ alpha: a, beta: 0, gamma: 0, absolute: true })) Object.defineProperty(e, k, { value: v }); window.dispatchEvent(e); }, [(720 - ((w > h ? 0 : 270) - decl)) % 360]);
     await page.waitForTimeout(100);
@@ -690,14 +684,21 @@ async function sunAlign(browser, url) {
 }
 
 // a step that throws (a timeout, say) counts as one failure and the remaining sections still run
+let openBrowser;
 async function section(name, fn) {
-  try { await fn(); } catch (e) { check(`${name}: ran to the end`, false, e.stack || String(e)); }
+  try { await fn(); } catch (e) {
+    check(`${name}: ran to the end`, false, e.stack || String(e));
+    for (const ctx of openBrowser.contexts()) {
+      for (const page of ctx.pages()) console.log('      page then: ' + await page.evaluate(() => ['title', 'geomsg', 'scrloc'].map(id => `${id} "${document.getElementById(id).textContent.slice(0, 90)}"`).join(', ')).catch(String));
+      await ctx.close();
+    }
+  }
 }
 
 (async () => {
   await new Promise(r => server.listen(0, r));
   const url = `http://localhost:${server.address().port}/`;
-  const browser = await playwright[BROWSER].launch();
+  const browser = openBrowser = await playwright[BROWSER].launch();
   const { defaultBrowserType: _a, ...iphone } = devices['iPhone 13'];
   const { defaultBrowserType: _b, ...pixel } = devices['Pixel 7'];
   await section('run', () => run(browser, 'iPhone size', iphone, url));

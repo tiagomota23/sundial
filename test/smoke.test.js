@@ -1,5 +1,7 @@
 // Playwright smoke test of dist/index.html at a fixed time: 2026-12-05 15:34 Europe/Lisbon.
-const { chromium } = require('playwright');
+// BROWSER picks the engine: chromium (default) or webkit (Safari's engine).
+const playwright = require('playwright');
+const BROWSER = process.env.BROWSER || 'chromium';
 const path = require('path');
 
 const FILE = 'file://' + path.resolve(__dirname, '..', 'dist', 'index.html');
@@ -9,7 +11,7 @@ function lum(rgb) { const v = rgb.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number).
 function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await playwright[BROWSER].launch();
   const ctx = await browser.newContext({ timezoneId: 'Europe/Lisbon', locale: 'en-GB', viewport: { width: 420, height: 900 } });
   const page = await ctx.newPage();
   const errors = [], external = [];
@@ -82,7 +84,8 @@ function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
   check('stick height for 39.5°N = 36 cm', /Stick: 36 cm/.test(info));
 
   // theme
-  const bgOf = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+  // the background fades for 0.2 s after a theme change: let it finish before reading it
+  const bgOf = () => page.evaluate(async () => { await Promise.allSettled(document.getAnimations().map(a => a.finished)); return getComputedStyle(document.body).backgroundColor; });
   const dialFill = () => page.evaluate(() => document.querySelector('#dialbody circle').getAttribute('fill'));
   const dialBefore = await dialFill();
   await page.click('.theme button[data-t="dark"]');
@@ -122,6 +125,6 @@ function contrast(a, b) { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
   check('no runtime network fetches', external.length === 0, external.join(' '));
   await browser.close();
   const failed = results.filter(r => !r.ok).length;
-  console.log(failed ? `smoke: ${failed} FAILED` : `smoke: all ${results.length} checks PASS`);
+  console.log(failed ? `smoke (${BROWSER}): ${failed} FAILED` : `smoke (${BROWSER}): all ${results.length} checks PASS`);
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

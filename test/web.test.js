@@ -1,6 +1,9 @@
 // Web app (dist-web/) test: served over http://localhost, fixed time 2026-12-05 15:34 Europe/Lisbon.
 // Phone + desktop layouts, real geolocation, PDF download, ERA5 temperatures (mocked Open-Meteo), offline.
-const { chromium, devices } = require('playwright');
+// BROWSER picks the engine: chromium (default) or webkit (Safari's engine).
+const playwright = require('playwright');
+const { devices } = playwright;
+const BROWSER = process.env.BROWSER || 'chromium';
 const A = require('astronomy-engine');
 const http = require('http'), fs = require('fs'), path = require('path');
 
@@ -628,7 +631,7 @@ async function sunAlign(browser, url) {
 (async () => {
   await new Promise(r => server.listen(0, r));
   const url = `http://localhost:${server.address().port}/`;
-  const browser = await chromium.launch();
+  const browser = await playwright[BROWSER].launch();
   const { defaultBrowserType: _a, ...iphone } = devices['iPhone 13'];
   const { defaultBrowserType: _b, ...pixel } = devices['Pixel 7'];
   await run(browser, 'iPhone size', iphone, url);
@@ -661,6 +664,6 @@ async function sunAlign(browser, url) {
   }
   await browser.close(); server.close();
   const failed = results.filter(x => !x).length;
-  console.log(failed ? `web: ${failed} FAILED` : `web: all ${results.length} checks PASS`);
+  console.log(failed ? `web (${BROWSER}): ${failed} FAILED` : `web (${BROWSER}): all ${results.length} checks PASS`);
   process.exit(failed ? 1 : 0);
 })().catch(e => { console.error(e); server.close(); process.exit(1); });

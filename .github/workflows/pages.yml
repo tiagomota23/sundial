@@ -1,14 +1,17 @@
+# Every push to main: build, test in Chromium and WebKit (Safari's engine), then deploy.
+# Any failing test stops the deployment. Pull requests run the same tests and never deploy.
 name: Deploy web app to GitHub Pages
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
   pages: write
   id-token: write
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   build:
@@ -20,13 +23,22 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run build
       - run: npm run build:web
       - run: npm run test:numeric
+      - run: npm run test:order
+      - name: Browser tests, Chromium
+        run: npm run test:smoke && npm run test:web
+      - name: Browser tests, WebKit (Safari's engine)
+        run: npm run test:webkit
       - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
         with:
           path: dist-web
   deploy:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages

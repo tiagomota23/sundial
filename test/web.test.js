@@ -68,9 +68,20 @@ async function run(browser, label, ctxOpts, url) {
   // (in a fresh page: this one may still answer with the position it already has)
   await ctx.clearPermissions();
   await page.reload(); await page.waitForSelector('#d #dialbody path');
+  // Playwright's WebKit does not tell the page that a permission changed, so there the test sends that signal itself
+  if (BROWSER === 'webkit') await page.evaluate(async () => {
+    const real = await navigator.permissions.query({ name: 'geolocation' }).catch(e => ({ state: String(e) }));
+    window.permSeen = [real.state]; real.onchange = () => window.permSeen.push('change → ' + real.state);
+    window.permFake = { state: 'denied', onchange: null };
+    Object.defineProperty(navigator, 'permissions', { value: { query: () => Promise.resolve(window.permFake) }, configurable: true });
+  });
   await page.click('#geo');
   await page.waitForSelector('#georetry', { timeout: 8000 });
   await ctx.grantPermissions(['geolocation']);
+  if (BROWSER === 'webkit') {
+    await page.waitForTimeout(500);
+    console.log(`      WebKit's own permission signals: ${await page.evaluate(() => { const seen = window.permSeen.join(', '); window.permFake.state = 'granted'; window.permFake.onchange(); return seen; })}`);
+  }
   const auto = await page.waitForFunction(() => !document.getElementById('locov').classList.contains('open'), null, { timeout: 8000 }).then(() => true, () => false);
   check(`${label}: allowing location retries by itself`, auto && /Near Porto/.test(await page.textContent('#title')));
 

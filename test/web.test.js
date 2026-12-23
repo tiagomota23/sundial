@@ -9,7 +9,9 @@ const http = require('http'), fs = require('fs'), path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', 'dist-web');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
+let serverDown = false;
 const server = http.createServer((req, res) => {
+  if (serverDown) return req.socket.destroy();
   let p = decodeURIComponent(req.url.split('?')[0]); if (p.endsWith('/')) p += 'index.html';
   const f = path.join(ROOT, p);
   if (!f.startsWith(ROOT) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
@@ -35,6 +37,13 @@ async function run(browser, label, ctxOpts, url) {
   page.on('request', r => { const u = new URL(r.url()); if (u.hostname !== 'localhost') external.push(u.hostname); });
   let era5Calls = 0;
   await ctx.route('https://archive-api.open-meteo.com/**', r => { era5Calls++; r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: fakeEra5() }); });
+  // Playwright's WebKit lets requests from a page with an offline worker past ctx.route(), so there the stand-in
+  // for Open-Meteo goes into the page's own fetch
+  if (BROWSER === 'webkit') {
+    await ctx.exposeFunction('era5Stub', () => { era5Calls++; return fakeEra5(); });
+    await ctx.addInitScript(() => { const real = window.fetch.bind(window);
+      window.fetch = (u, o) => String(u.url || u).startsWith('https://archive-api.open-meteo.com/') ? window.era5Stub().then(body => new Response(body, { status: 200, headers: { 'content-type': 'application/json' } })) : real(u, o); });
+  }
   await page.clock.setFixedTime(new Date('2026-12-05T15:34:00Z'));
   await page.goto(url);
   await page.waitForSelector('#d #dialbody path');
@@ -107,11 +116,12 @@ async function run(browser, label, ctxOpts, url) {
   const file = await dl.path(); const head = fs.readFileSync(file).subarray(0, 5).toString(); const size = fs.statSync(file).size;
   check(`${label}: PDF downloads`, head === '%PDF-' && size > 50000 && /^sundial-tokyo\.pdf$/.test(dl.suggestedFilename()), `${dl.suggestedFilename()}, ${Math.round(size / 1024)} KiB`);
 
-  // offline
-  await ctx.setOffline(true);
+  // offline: the server drops every connection, so only the offline worker can answer
+  // (ctx.setOffline crashes the reload in Playwright's WebKit)
+  serverDown = true;
   await page.reload(); await page.waitForSelector('#d #dialbody path');
   check(`${label}: works offline`, (await page.textContent('#title')).includes('Tokyo'));
-  await ctx.setOffline(false);
+  serverDown = false;
 
   check(`${label}: no page errors`, errors.length === 0, errors.join(' | '));
   check(`${label}: only network host contacted is Open-Meteo`, external.every(h => h === 'archive-api.open-meteo.com'), [...new Set(external)].join(' '));
@@ -238,7 +248,10 @@ async function screenDial(browser, url, label, ctxOpts, place) {
   check(`${label}: screen dial shows no clock time`, !/\b\d{1,2}:\d{2}\b/.test(await page.innerText('#scr')));
   await page.click('#scrx');
   check(`${label}: exit button closes the screen dial`, await page.isHidden('#scr'));
-  await page.click('#scrbtn'); await page.keyboard.press('Escape');
+  await page.click('#scrbtn');
+  // a real browser uses the first Esc to leave full screen; do that here, so the key under test reaches the page
+  if (await page.evaluate(async () => { await new Promise(r => setTimeout(r, 300)); if (!document.fullscreenElement) return false; await document.exitFullscreen(); return true; })) console.log(`      ${label}: was in full screen`);
+  await page.keyboard.press('Escape');
   check(`${label}: Esc closes the screen dial`, await page.isHidden('#scr'));
   check(`${label}: screen dial, no page errors`, errors.length === 0, errors.join(' | '));
   await ctx.close();
@@ -699,6 +712,7 @@ let openBrowser;
 async function section(name, fn) {
   try { await fn(); } catch (e) {
     check(`${name}: ran to the end`, false, e.stack || String(e));
+    serverDown = false;
     for (const ctx of openBrowser.contexts()) {
       for (const page of ctx.pages()) console.log('      page then: ' + await page.evaluate(() => ['title', 'geomsg', 'scrloc'].map(id => `${id} "${document.getElementById(id).textContent.slice(0, 90)}"`).join(', ')).catch(String));
       await ctx.close();
